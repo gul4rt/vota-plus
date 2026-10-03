@@ -1,0 +1,11 @@
+# Nada de configuração pessoal ou arquivos locais na imagem
+.claude/
+.git/
+.vscode/
+bin/
+CLAUDE.md
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+.gitignore

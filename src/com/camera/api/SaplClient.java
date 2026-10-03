@@ -1,0 +1,455 @@
+package com.camera.api; // package matches src/com/camera/api
+
+import com.camera.model.Projeto;
+import com.camera.model.TipoProjeto;
+import com.camera.model.Vereador;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Cliente para a API do SAPL (Câmara Municipal de Nova Friburgo).
+ * É a única classe do projeto que conversa com HTTP e converte JSON
+ * em objetos de domínio.
+ *
+ * IMPORTANTE: esta instância do SAPL não respeita filtros de query
+ * (testado autor=, ano=, nome_parlamentar=). Portanto, este cliente
+ * busca os dados completos e filtra localmente.
+ */
+public class SaplClient {
+
+    private static final String BASE_URL = "https://sapl.novafriburgo.rj.leg.br/api";
+    private static final int TIMEOUT_SEGUNDOS = 30;
+    private static final int MAX_PAGINAS_MATERIAS = 100; // limite para não travar
+
+    /**
+     * Siglas de matéria exibidas na consulta. Para ampliar, basta
+     * acrescentar outra sigla aqui (ver endpoint tipomaterialegislativa).
+     */
+    public static final List<String> SIGLAS_CONSULTA =
+            List.of("PLO", "PLC", "PDL", "PRL", "PEMLO");
+
+    private final HttpClient httpClient;
+    private final Gson gson;
+
+    // Caches para evitar requisições repetidas
+    private List<Vereador> cacheParlamentares;
+    private Map<Integer, JsonObject> cacheParlamentaresJson; // id parlamentar -> JSON bruto
+    private Map<Integer, Integer> cacheParlamentarParaAutor; // id parlamentar -> id autor
+    private Map<Integer, TipoProjeto> cacheTiposProjeto;
+
+    public SaplClient() {
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(TIMEOUT_SEGUNDOS))
+                .build();
+        this.gson = new Gson();
+    }
+
+    /**
+     * Busca vereadores cujo nome parlamentar contenha o termo (case-insensitive).
+     * Carrega todos os parlamentares em cache na primeira chamada.
+     */
+    public List<Vereador> buscarVereadoresPorNome(String termo) throws SaplApiException {
+        if (cacheParlamentares == null) {
+            carregarParlamentares();
+        }
+        List<Vereador> resultado = new ArrayList<>();
+        String termoLower = termo.toLowerCase();
+        for (Vereador v : cacheParlamentares) {
+            if (v.getNome().toLowerCase().contains(termoLower)
+                    || v.getNomeCompleto().toLowerCase().contains(termoLower)) {
+                resultado.add(v);
+            }
+        }
+        return resultado;
+    }
+
+    /**
+     * Busca os projetos de um vereador específico.
+     * Percorre as matérias legislativas da API (com limite de páginas)
+     * e filtra aquelas cujo autor corresponde ao vereador.
+     */
+    public List<Projeto> buscarProjetosDoVereador(Vereador vereador) throws SaplApiException {
+        if (vereador == null) {
+            throw new IllegalArgumentException("Vereador não pode ser nulo");
+        }
+
+        // Garante que os caches estão carregados
+        if (cacheTiposProjeto == null) {
+            carregarTiposProjeto();
+        }
+        if (cacheParlamentarParaAutor == null) {
+            carregarAutores();
+        }
+
+        // Obtém o ID do autor correspondente a este parlamentar
+        Integer autorId = cacheParlamentarParaAutor.get(vereador.getId());
+        if (autorId == null) {
+            return new ArrayList<>(); // vereador sem autor cadastrado = sem projetos
+        }
+
+        List<Projeto> projetos = new ArrayList<>();
+
+        // Busca matérias página por página
+        for (int pagina = 1; pagina <= MAX_PAGINAS_MATERIAS; pagina++) {
+            String url = BASE_URL + "/materia/materialegislativa/?page=" + pagina;
+            JsonObject resposta = fazerRequisicao(url);
+            JsonArray resultados = resposta.getAsJsonArray("results");
+
+            if (resultados == null || resultados.size() == 0) {
+                break; // não há mais páginas
+            }
+
+            // Filtra matérias deste autor
+            for (JsonElement elem : resultados) {
+                JsonObject materia = elem.getAsJsonObject();
+                JsonArray autores = materia.getAsJsonArray("autores");
+                if (autores != null) {
+                    for (JsonElement autorElem : autores) {
+                        if (autorElem.getAsInt() == autorId) {
+                            // Só mantém os tipos exibidos na consulta (SIGLAS_CONSULTA)
+                            int tipoId = materia.get("tipo").getAsInt();
+                            TipoProjeto tipo = cacheTiposProjeto.get(tipoId);
+                            if (tipo == null || !SIGLAS_CONSULTA.contains(tipo.getSigla())) {
+                                break;
+                            }
+                            Projeto projeto = converterParaProjeto(materia);
+                            if (projeto != null) {
+                                projetos.add(projeto);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        return projetos;
+    }
+
+    /**
+     * Preenche no vereador os dados extras exibidos no cartão (foto, contato,
+     * profissão, biografia, partido e mandato). Só preenche o que a API
+     * realmente retorna; o que não existir fica nulo/vazio.
+     */
+    public void preencherDetalhes(Vereador vereador) throws SaplApiException {
+        if (cacheParlamentares == null) {
+            carregarParlamentares();
+        }
+        JsonObject p = cacheParlamentaresJson.get(vereador.getId());
+        if (p == null) {
+            return;
+        }
+        vereador.setFoto(textoOuNull(p, "fotografia"));
+        vereador.setEmail(textoOuNull(p, "email"));
+        String telefone = textoOuNull(p, "telefone");
+        String celular = textoOuNull(p, "telefone_celular");
+        if (telefone.isBlank()) {
+            telefone = celular;
+        } else if (!celular.isBlank()) {
+            telefone = telefone + " / " + celular;
+        }
+        vereador.setTelefone(telefone.isBlank() ? null : telefone);
+        // biografia vem em HTML; converte para texto simples
+        String biografia = textoOuNull(p, "biografia");
+        if (biografia != null) {
+            biografia = biografia.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+            biografia = decodificarEntidades(biografia);
+            vereador.setBiografia(biografia.isBlank() ? null : biografia);
+        }
+        vereador.setPartido(buscarPartidoAtual(vereador.getId()));
+        vereador.setMandato(buscarMandatoAtual(vereador.getId()));
+    }
+
+    /** Decodifica entidades HTML comuns (&aacute;, &#233;, ...) que vêm na biografia. */
+    private static final Map<String, String> ENTIDADES_HTML = Map.ofEntries(
+            Map.entry("aacute", "á"), Map.entry("eacute", "é"), Map.entry("iacute", "í"),
+            Map.entry("oacute", "ó"), Map.entry("uacute", "ú"), Map.entry("agrave", "à"),
+            Map.entry("egrave", "è"), Map.entry("igrave", "ì"), Map.entry("ograve", "ò"),
+            Map.entry("ugrave", "ù"), Map.entry("acirc", "â"), Map.entry("ecirc", "ê"),
+            Map.entry("ocirc", "ô"), Map.entry("otilde", "õ"),
+            Map.entry("atilde", "ã"), Map.entry("ntilde", "ñ"), Map.entry("ccedil", "ç"),
+            Map.entry("Aacute", "Á"), Map.entry("Eacute", "É"), Map.entry("Iacute", "Í"),
+            Map.entry("Oacute", "Ó"), Map.entry("Uacute", "Ú"), Map.entry("Agrave", "À"),
+            Map.entry("Acirc", "Â"), Map.entry("Ecirc", "Ê"), Map.entry("Ocirc", "Ô"),
+            Map.entry("Otilde", "Õ"), Map.entry("Atilde", "Ã"), Map.entry("Ntilde", "Ñ"),
+            Map.entry("Ccedil", "Ç"), Map.entry("amp", "&"), Map.entry("lt", "<"),
+            Map.entry("gt", ">"), Map.entry("quot", "\""), Map.entry("nbsp", " "));
+
+    private static String decodificarEntidades(String texto) {
+        StringBuilder resultado = new StringBuilder(texto.length());
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);").matcher(texto);
+        while (m.find()) {
+            String codigo = m.group(1);
+            String substituto;
+            try {
+                if (codigo.startsWith("#x") || codigo.startsWith("#X")) {
+                    substituto = String.valueOf((char) Integer.parseInt(codigo.substring(2), 16));
+                } else if (codigo.startsWith("#")) {
+                    substituto = String.valueOf((char) Integer.parseInt(codigo.substring(1)));
+                } else {
+                    substituto = ENTIDADES_HTML.getOrDefault(codigo, m.group(0));
+                }
+            } catch (NumberFormatException e) {
+                substituto = m.group(0);
+            }
+            m.appendReplacement(resultado,
+                    java.util.regex.Matcher.quoteReplacement(substituto));
+        }
+        m.appendTail(resultado);
+        return resultado.toString();
+    }
+
+    private String textoOuNull(JsonObject obj, String campo) {
+        if (obj.has(campo) && !obj.get(campo).isJsonNull()) {
+            String valor = obj.get(campo).getAsString();
+            return valor != null ? valor.trim() : "";
+        }
+        return "";
+    }
+
+    /** Partido atual: filiação sem data de desfiliacao; sigla vem da __str__ ("Nome - PL - Partido X"). */
+    private String buscarPartidoAtual(int parlamentarId) throws SaplApiException {
+        JsonObject resposta = fazerRequisicao(
+                BASE_URL + "/parlamentares/filiacao/?parlamentar=" + parlamentarId);
+        JsonArray resultados = resposta.getAsJsonArray("results");
+        if (resultados == null) {
+            return null;
+        }
+        for (JsonElement elem : resultados) {
+            JsonObject filiacao = elem.getAsJsonObject();
+            boolean ativa = filiacao.has("data_desfiliacao")
+                    && filiacao.get("data_desfiliacao").isJsonNull();
+            if (ativa && filiacao.has("__str__") && !filiacao.get("__str__").isJsonNull()) {
+                String[] partes = filiacao.get("__str__").getAsString().split(" - ");
+                if (partes.length >= 2) {
+                    return partes[1];
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Mandato mais recente, formatado como "2025 - 2028". */
+    private String buscarMandatoAtual(int parlamentarId) throws SaplApiException {
+        JsonObject resposta = fazerRequisicao(
+                BASE_URL + "/parlamentares/mandato/?parlamentar=" + parlamentarId);
+        JsonArray resultados = resposta.getAsJsonArray("results");
+        if (resultados == null || resultados.size() == 0) {
+            return null;
+        }
+        String inicio = null;
+        String fim = null;
+        String melhor = null;
+        for (JsonElement elem : resultados) {
+            JsonObject mandato = elem.getAsJsonObject();
+            String ini = textoOuNull(mandato, "data_inicio_mandato");
+            if (ini.length() < 10) {
+                continue;
+            }
+            if (melhor == null || ini.compareTo(melhor) > 0) {
+                melhor = ini;
+                inicio = ini.substring(0, 4);
+                String f = textoOuNull(mandato, "data_fim_mandato");
+                fim = f.length() >= 10 ? f.substring(0, 4) : null;
+            }
+        }
+        if (inicio == null) {
+            return null;
+        }
+        return fim != null ? inicio + " - " + fim : inicio;
+    }
+
+    // === Métodos privados ===
+
+    private void carregarParlamentares() throws SaplApiException {
+        cacheParlamentares = new ArrayList<>();
+        cacheParlamentaresJson = new HashMap<>();
+        int pagina = 1;
+        while (true) {
+            String url = BASE_URL + "/parlamentares/parlamentar/?page=" + pagina;
+            JsonObject resposta = fazerRequisicao(url);
+            JsonArray resultados = resposta.getAsJsonArray("results");
+
+            if (resultados == null || resultados.size() == 0) {
+                break;
+            }
+
+            for (JsonElement elem : resultados) {
+                JsonObject p = elem.getAsJsonObject();
+                try {
+                    cacheParlamentaresJson.put(p.get("id").getAsInt(), p);
+                    Vereador vereador = new Vereador(
+                            p.get("id").getAsInt(),
+                            p.get("nome_parlamentar").getAsString(),
+                            p.has("nome_completo") && !p.get("nome_completo").isJsonNull()
+                                    ? p.get("nome_completo").getAsString() : null,
+                            null, // partido não vem no endpoint de parlamentar
+                            p.has("ativo") && !p.get("ativo").isJsonNull()
+                                    && p.get("ativo").getAsBoolean()
+                    );
+                    cacheParlamentares.add(vereador);
+                } catch (Exception e) {
+                    // pula registros malformados sem quebrar a carga
+                }
+            }
+
+            // Verifica se há próxima página
+            JsonObject pagination = resposta.getAsJsonObject("pagination");
+            if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                break;
+            }
+            pagina++;
+        }
+    }
+
+    private void carregarAutores() throws SaplApiException {
+        cacheParlamentarParaAutor = new HashMap<>();
+        int pagina = 1;
+        while (true) {
+            String url = BASE_URL + "/base/autor/?page=" + pagina;
+            JsonObject resposta = fazerRequisicao(url);
+            JsonArray resultados = resposta.getAsJsonArray("results");
+
+            if (resultados == null || resultados.size() == 0) {
+                break;
+            }
+
+            for (JsonElement elem : resultados) {
+                JsonObject autor = elem.getAsJsonObject();
+                try {
+                    int tipo = autor.get("tipo").getAsInt();
+                    // tipo=1 é parlamentar
+                    if (tipo == 1 && autor.has("object_id") && !autor.get("object_id").isJsonNull()) {
+                        int autorId = autor.get("id").getAsInt();
+                        int parlamentarId = autor.get("object_id").getAsInt();
+                        cacheParlamentarParaAutor.put(parlamentarId, autorId);
+                    }
+                } catch (Exception e) {
+                    // pula registros malformados
+                }
+            }
+
+            JsonObject pagination = resposta.getAsJsonObject("pagination");
+            if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                break;
+            }
+            pagina++;
+        }
+    }
+
+    private void carregarTiposProjeto() throws SaplApiException {
+        cacheTiposProjeto = new HashMap<>();
+        int pagina = 1;
+        while (true) {
+            String url = BASE_URL + "/materia/tipomaterialegislativa/?page=" + pagina;
+            JsonObject resposta = fazerRequisicao(url);
+            JsonArray resultados = resposta.getAsJsonArray("results");
+
+            if (resultados == null || resultados.size() == 0) {
+                break;
+            }
+
+            for (JsonElement elem : resultados) {
+                JsonObject t = elem.getAsJsonObject();
+                try {
+                    TipoProjeto tipo = new TipoProjeto(
+                            t.get("id").getAsInt(),
+                            t.has("sigla") && !t.get("sigla").isJsonNull()
+                                    ? t.get("sigla").getAsString() : "",
+                            t.has("descricao") && !t.get("descricao").isJsonNull()
+                                    ? t.get("descricao").getAsString() : ""
+                    );
+                    cacheTiposProjeto.put(tipo.getId(), tipo);
+                } catch (Exception e) {
+                    // pula registros malformados
+                }
+            }
+
+            JsonObject pagination = resposta.getAsJsonObject("pagination");
+            if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                break;
+            }
+            pagina++;
+        }
+    }
+
+    private Projeto converterParaProjeto(JsonObject materia) {
+        try {
+            int id = materia.get("id").getAsInt();
+            int numero = materia.get("numero").getAsInt();
+            int ano = materia.get("ano").getAsInt();
+            int tipoId = materia.get("tipo").getAsInt();
+            String ementa = materia.has("ementa") && !materia.get("ementa").isJsonNull()
+                    ? materia.get("ementa").getAsString() : "";
+            boolean emTramitacao = materia.has("em_tramitacao")
+                    && !materia.get("em_tramitacao").isJsonNull()
+                    && materia.get("em_tramitacao").getAsBoolean();
+            LocalDate dataApresentacao = null;
+            if (materia.has("data_apresentacao") && !materia.get("data_apresentacao").isJsonNull()) {
+                String dataStr = materia.get("data_apresentacao").getAsString();
+                if (dataStr.length() >= 10) {
+                    dataApresentacao = LocalDate.parse(dataStr.substring(0, 10));
+                }
+            }
+
+            TipoProjeto tipo = cacheTiposProjeto.getOrDefault(tipoId,
+                    new TipoProjeto(tipoId, "", "Tipo " + tipoId));
+
+            return new Projeto(id, dataApresentacao, tipo, numero, ano, ementa, emTramitacao);
+        } catch (Exception e) {
+            return null; // matéria com dados insuficientes é ignorada
+        }
+    }
+
+    private JsonObject fazerRequisicao(String url) throws SaplApiException {
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(TIMEOUT_SEGUNDOS))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() != 200) {
+                throw new SaplApiException("API retornou código " + response.statusCode());
+            }
+
+            return gson.fromJson(response.body(), JsonObject.class);
+        } catch (IOException e) {
+            throw new SaplApiException("Falha de rede: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SaplApiException("Requisição interrompida", e);
+        } catch (Exception e) {
+            throw new SaplApiException("Resposta inesperada da API: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Exceção específica para falhas na comunicação com a API.
+     */
+    public static class SaplApiException extends Exception {
+        public SaplApiException(String message) {
+            super(message);
+        }
+        public SaplApiException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}
