@@ -21,18 +21,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Cliente para a API do SAPL (Câmara Municipal de Nova Friburgo).
+ * Cliente para a API do SAPL de UMA casa legislativa (Goal 5: multi-casa).
  * É a única classe do projeto que conversa com HTTP e converte JSON
- * em objetos de domínio.
+ * em objetos de domínio. Um SaplClient por casa — os caches são da instância.
  *
- * IMPORTANTE: esta instância do SAPL não respeita filtros de query
- * (testado autor=, ano=, nome_parlamentar=). Portanto, este cliente
- * busca os dados completos e filtra localmente.
+ * IMPORTANTE: as instâncias do SAPL não respeitam filtro por autor
+ * (testado autor=, nome_parlamentar=). Portanto, este cliente busca os
+ * dados completos e filtra localmente.
  */
 public class SaplClient {
 
-    /** Público para o db/ casar a casa legislativa pela URL (ver Seguidos.casaAtualId). */
-    public static final String BASE_URL = "https://sapl.novafriburgo.rj.leg.br/api";
+    private final String baseUrl;
     private static final int TIMEOUT_SEGUNDOS = 30;
     /**
      * Teto de páginas da cadeia única de matérias. Com tipo__in + page_size=100
@@ -67,7 +66,16 @@ public class SaplClient {
     private long cacheMateriasEm = 0; // momento do último carregamento (ms)
     private static final long TTL_MATERIAS_MS = 30 * 60 * 1000L;
 
-    public SaplClient() {
+    /**
+     * @param urlCasa URL da casa conforme o CSV (ex.: https://sapl.cidade.uf.leg.br/).
+     *                A API fica em <url>/api; barra final é normalizada.
+     */
+    public SaplClient(String urlCasa) {
+        String base = urlCasa != null ? urlCasa.trim() : "";
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        this.baseUrl = base + "/api";
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(TIMEOUT_SEGUNDOS))
                 .build();
@@ -183,7 +191,7 @@ public class SaplClient {
         List<JsonObject> materias = new ArrayList<>();
         int pagina = 1;
         while (pagina <= MAX_PAGINAS_MATERIAS) {
-            String url = BASE_URL + "/materia/materialegislativa/?tipo__in=" + ids
+            String url = baseUrl + "/materia/materialegislativa/?tipo__in=" + ids
                     + "&page_size=100&page=" + pagina;
             JsonObject resposta;
             try {
@@ -321,7 +329,7 @@ public class SaplClient {
     /** Partido atual: filiação sem data de desfiliacao; sigla vem da __str__ ("Nome - PL - Partido X"). */
     private String buscarPartidoAtual(int parlamentarId) throws SaplApiException {
         JsonObject resposta = fazerRequisicao(
-                BASE_URL + "/parlamentares/filiacao/?parlamentar=" + parlamentarId);
+                baseUrl + "/parlamentares/filiacao/?parlamentar=" + parlamentarId);
         JsonArray resultados = resposta.getAsJsonArray("results");
         if (resultados == null) {
             return null;
@@ -343,7 +351,7 @@ public class SaplClient {
     /** Mandato mais recente, formatado como "2025 - 2028". */
     private String buscarMandatoAtual(int parlamentarId) throws SaplApiException {
         JsonObject resposta = fazerRequisicao(
-                BASE_URL + "/parlamentares/mandato/?parlamentar=" + parlamentarId);
+                baseUrl + "/parlamentares/mandato/?parlamentar=" + parlamentarId);
         JsonArray resultados = resposta.getAsJsonArray("results");
         if (resultados == null || resultados.size() == 0) {
             return null;
@@ -377,7 +385,7 @@ public class SaplClient {
         cacheParlamentaresJson = new HashMap<>();
         int pagina = 1;
         while (true) {
-            String url = BASE_URL + "/parlamentares/parlamentar/?page_size=100&page=" + pagina;
+            String url = baseUrl + "/parlamentares/parlamentar/?page_size=100&page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
 
@@ -417,7 +425,7 @@ public class SaplClient {
         cacheParlamentarParaAutor = new HashMap<>();
         int pagina = 1;
         while (true) {
-            String url = BASE_URL + "/base/autor/?page_size=100&page=" + pagina;
+            String url = baseUrl + "/base/autor/?page_size=100&page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
 
@@ -452,7 +460,7 @@ public class SaplClient {
         cacheTiposProjeto = new HashMap<>();
         int pagina = 1;
         while (true) {
-            String url = BASE_URL + "/materia/tipomaterialegislativa/?page_size=100&page=" + pagina;
+            String url = baseUrl + "/materia/tipomaterialegislativa/?page_size=100&page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
 

@@ -44,7 +44,6 @@ public class ServidorWeb {
     private static final Path PASTA_WEB = Paths.get("web");
     private static final String COOKIE_SESSAO = "sessao";
 
-    private final SaplClient saplClient = new SaplClient();
     private final Gson gson = new Gson();
     /** Fila única p/ espelhar projetos no banco (busca lenta no SAPL roda fora da resposta). */
     private final java.util.concurrent.ExecutorService executorEspelho =
@@ -58,6 +57,7 @@ public class ServidorWeb {
         servidor.createContext("/api/vereadores", app::responderVereadores);
         servidor.createContext("/api/vereador", app::responderVereador);
         servidor.createContext("/api/projetos", app::responderProjetos);
+        servidor.createContext("/api/casas", app::responderCasas);
         servidor.createContext("/api/registrar", app::responderRegistrar);
         servidor.createContext("/api/login", app::responderLogin);
         servidor.createContext("/api/logout", app::responderLogout);
@@ -69,12 +69,12 @@ public class ServidorWeb {
         servidor.start();
         System.out.println("Servidor rodando em http://localhost:" + PORTA);
 
-        // Aquece os caches do SAPL em background: a primeira consulta do dia
-        // não espera o download das matérias (~2 min na primeira vez)
+        // Aquece o cache da casa PADRÃO em background (as outras casas só
+        // ganham cache quando alguém segue um vereador delas — Goal 5)
         Thread aquecimento = new Thread(() -> {
             try {
-                app.saplClient.aquecerCache();
-                System.out.println("Cache do SAPL aquecido — consultas rápidas a partir de agora.");
+                com.camera.api.Sapls.padrao().aquecerCache();
+                System.out.println("Cache do SAPL padrão aquecido — consultas rápidas a partir de agora.");
             } catch (SaplClient.SaplApiException e) {
                 System.out.println("Aviso: não foi possível aquecer o cache do SAPL: " + e.getMessage());
             }
@@ -93,7 +93,7 @@ public class ServidorWeb {
             return;
         }
         try {
-            List<Vereador> vereadores = saplClient.buscarVereadoresPorNome(nome);
+            List<Vereador> vereadores = saplDaRequisicao(troca).buscarVereadoresPorNome(nome);
             JsonArray array = new JsonArray();
             for (Vereador v : vereadores) {
                 JsonObject obj = new JsonObject();
@@ -121,12 +121,13 @@ public class ServidorWeb {
             return;
         }
         try {
-            Vereador vereador = encontrarVereadorPorId(id);
+            SaplClient cliente = saplDaRequisicao(troca);
+            Vereador vereador = encontrarVereadorPorId(id, cliente);
             if (vereador == null) {
                 responderErro(troca, 404, "Vereador não encontrado");
                 return;
             }
-            saplClient.preencherDetalhes(vereador);
+            cliente.preencherDetalhes(vereador);
 
             JsonObject obj = new JsonObject();
             obj.addProperty("id", vereador.getId());
@@ -158,12 +159,13 @@ public class ServidorWeb {
         // Para achar o vereador pelo id, busca por um termo genérico e filtra.
         // (o cliente não expõe busca por id; mantemos simples)
         try {
-            Vereador alvo = encontrarVereadorPorId(id);
+            SaplClient cliente = saplDaRequisicao(troca);
+            Vereador alvo = encontrarVereadorPorId(id, cliente);
             if (alvo == null) {
                 responderErro(troca, 404, "Vereador não encontrado");
                 return;
             }
-            List<Projeto> projetos = saplClient.buscarProjetosDoVereador(alvo);
+            List<Projeto> projetos = cliente.buscarProjetosDoVereador(alvo);
             JsonArray array = new JsonArray();
             for (Projeto p : projetos) {
                 JsonObject obj = new JsonObject();
@@ -185,10 +187,10 @@ public class ServidorWeb {
         }
     }
 
-    /** Busca o vereador pelo id usando o cache já carregado (busca vazia = todos). */
-    private Vereador encontrarVereadorPorId(int id) throws SaplClient.SaplApiException {
+    /** Busca o vereador pelo id usando o cache do cliente da casa (busca vazia = todos). */
+    private Vereador encontrarVereadorPorId(int id, SaplClient cliente) throws SaplClient.SaplApiException {
         // nome "" casa com todos porque contains("") é true
-        for (Vereador v : saplClient.buscarVereadoresPorNome("")) {
+        for (Vereador v : cliente.buscarVereadoresPorNome("")) {
             if (v.getId() == id) {
                 return v;
             }
@@ -210,10 +212,39 @@ public class ServidorWeb {
             responderErro(troca, 400, erro);
             return;
         }
-        Integer id = com.camera.db.Usuarios.registrar(nome, senha);
+        // casaId é opcional: sem ele, o usuário fica na casa padrão da instalação
+        Integer casaId = null;
+        if (corpo.has("casaId") && !corpo.get("casaId").isJsonNull()) {
+            try {
+                casaId = corpo.get("casaId").getAsInt();
+            } catch (Exception e) {
+                responderErro(troca, 400, "O campo casaId deve ser numérico");
+                return;
+            }
+            if (!com.camera.db.Casas.existe(casaId)) {
+                responderErro(troca, 400, "Casa legislativa não encontrada");
+                return;
+            }
+        }
+        Integer id = com.camera.db.Usuarios.registrar(nome, senha, casaId);
         if (id == null) {
             responderErro(troca, 409, "Este nome de usuário já está em uso");
             return;
+        }
+        // A casa escolhida entra na fila de interesse: aquece em background
+        // para a primeira busca do usuário não esperar o download completo
+        if (casaId != null) {
+            final int casaParaAquecer = casaId;
+            Thread aquecerCasa = new Thread(() -> {
+                try {
+                    com.camera.api.Sapls.cliente(casaParaAquecer).aquecerCache();
+                    System.out.println("Cache aquecido para a casa " + casaParaAquecer + " (novo usuário).");
+                } catch (SaplClient.SaplApiException e) {
+                    System.out.println("Aviso: falha ao aquecer casa " + casaParaAquecer + ": " + e.getMessage());
+                }
+            }, "aquecimento-casa-" + casaParaAquecer);
+            aquecerCasa.setDaemon(true);
+            aquecerCasa.start();
         }
         entrarCom(troca, id, nome);
     }
@@ -249,14 +280,48 @@ public class ServidorWeb {
     }
 
     private void responderEu(HttpExchange troca) throws IOException {
-        String nome = usuarioLogado(troca);
-        if (nome == null) {
+        com.camera.db.Usuarios.Sessao sessao = sessaoDaRequisicao(troca);
+        if (sessao == null) {
             responderErro(troca, 401, "Não autenticado");
             return;
         }
         JsonObject obj = new JsonObject();
-        obj.addProperty("nome", nome);
+        obj.addProperty("nome", sessao.nome());
+        Integer casaId = casaIdDoUsuario(sessao); // null = casa padrão (não passar null p/ int!)
+        obj.add("casa", casaId == null ? null : jsonCasa(casaId));
         responderJson(troca, 200, gson.toJson(obj));
+    }
+
+    /** GET /api/casas?q= — para o seletor de casa do cadastro (Goal 5). */
+    private void responderCasas(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("GET")) {
+            responderErro(troca, 405, "Método não suportado (use GET)");
+            return;
+        }
+        String termo = parametros(troca).getOrDefault("q", "").trim();
+        JsonArray array = new JsonArray();
+        for (com.camera.db.Casas.Casa casa : com.camera.db.Casas.buscar(termo, 30)) {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("id", casa.id());
+            obj.addProperty("nome", casa.nome());
+            obj.addProperty("uf", casa.uf());
+            array.add(obj);
+        }
+        responderJson(troca, 200, gson.toJson(array));
+    }
+
+    /** JSON da casa p/ o front ({id, nome, uf, url}) ou null. */
+    private JsonObject jsonCasa(int casaId) {
+        com.camera.db.Casas.Casa casa = com.camera.db.Casas.porId(casaId);
+        if (casa == null) {
+            return null;
+        }
+        JsonObject obj = new JsonObject();
+        obj.addProperty("id", casa.id());
+        obj.addProperty("nome", casa.nome());
+        obj.addProperty("uf", casa.uf());
+        obj.addProperty("url", casa.url());
+        return obj;
     }
 
     /** Comum a registrar/login: cria a sessão e manda o cookie HttpOnly. */
@@ -266,6 +331,8 @@ public class ServidorWeb {
                 COOKIE_SESSAO + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
         JsonObject obj = new JsonObject();
         obj.addProperty("nome", nome);
+        Integer casaId = casaIdDoUsuario(com.camera.db.Usuarios.sessaoPorToken(token));
+        obj.add("casa", casaId == null ? null : jsonCasa(casaId));
         responderJson(troca, 200, gson.toJson(obj));
     }
 
@@ -317,16 +384,29 @@ public class ServidorWeb {
         return null;
     }
 
-    /** Nome do usuário logado nesta requisição, ou null. */
-    private String usuarioLogado(HttpExchange troca) {
+    /** Sessão completa (id, nome, casa) da requisição, ou null se deslogado. */
+    private com.camera.db.Usuarios.Sessao sessaoDaRequisicao(HttpExchange troca) {
         String token = tokenDaSessao(troca);
-        return token == null ? null : com.camera.db.Usuarios.nomePorToken(token);
+        return token == null ? null : com.camera.db.Usuarios.sessaoPorToken(token);
     }
 
-    /** Id do usuário logado nesta requisição, ou null se não está logado. */
-    private Integer usuarioLogadoId(HttpExchange troca) {
-        String token = tokenDaSessao(troca);
-        return token == null ? null : com.camera.db.Usuarios.usuarioIdPorToken(token);
+    /** Casa do usuário (ou null = casa padrão da instalação). */
+    private Integer casaIdDoUsuario(com.camera.db.Usuarios.Sessao sessao) {
+        return sessao == null ? null : sessao.casaId();
+    }
+
+    /**
+     * Casa "ativa" da requisição: a do usuário logado, ou a padrão se
+     * deslogado. Todas as consultas ao SAPL passam por aqui (Goal 5).
+     */
+    private int casaAtiva(HttpExchange troca) {
+        Integer casaId = casaIdDoUsuario(sessaoDaRequisicao(troca));
+        return casaId != null ? casaId : com.camera.db.Casas.idPadrao();
+    }
+
+    /** Cliente do SAPL da casa ativa desta requisição. */
+    private SaplClient saplDaRequisicao(HttpExchange troca) {
+        return com.camera.api.Sapls.cliente(casaAtiva(troca));
     }
 
     // === Rotas de "seguir vereador" ===
@@ -340,13 +420,13 @@ public class ServidorWeb {
     private void responderSeguidos(HttpExchange troca) throws IOException {
         String metodo = troca.getRequestMethod();
         if (metodo.equals("GET")) {
-            Integer usuarioId = usuarioLogadoId(troca);
-            if (usuarioId == null) {
+            com.camera.db.Usuarios.Sessao sessao = sessaoDaRequisicao(troca);
+            if (sessao == null) {
                 responderErro(troca, 401, "Não autenticado");
                 return;
             }
             JsonArray array = new JsonArray();
-            for (com.camera.db.Seguidos.Seguido s : com.camera.db.Seguidos.listarSeguidos(usuarioId)) {
+            for (com.camera.db.Seguidos.Seguido s : com.camera.db.Seguidos.listarSeguidos(sessao.usuarioId())) {
                 JsonObject obj = new JsonObject();
                 obj.addProperty("id", s.vereadorId());
                 obj.addProperty("nome", s.nome() != null ? s.nome() : "");
@@ -363,11 +443,12 @@ public class ServidorWeb {
             return;
         }
 
-        Integer usuarioId = usuarioLogadoId(troca);
-        if (usuarioId == null) {
+        com.camera.db.Usuarios.Sessao sessao = sessaoDaRequisicao(troca);
+        if (sessao == null) {
             responderErro(troca, 401, "Entre na sua conta para seguir vereadores");
             return;
         }
+        Integer usuarioId = sessao.usuarioId();
         JsonObject corpo = lerCorpoJson(troca);
         if (corpo == null) {
             return;
@@ -389,20 +470,22 @@ public class ServidorWeb {
         }
 
         try {
-            Vereador alvo = encontrarVereadorPorId(vereadorId);
+            int casaId = casaAtiva(troca);
+            SaplClient cliente = com.camera.api.Sapls.cliente(casaId);
+            Vereador alvo = encontrarVereadorPorId(vereadorId, cliente);
             if (alvo == null) {
                 responderErro(troca, 404, "Vereador não encontrado");
                 return;
             }
             // Espelho do vereador precisa dos detalhes (partido/foto) — busca sob demanda
-            saplClient.preencherDetalhes(alvo);
-            boolean novo = com.camera.db.Seguidos.seguir(usuarioId, alvo);
+            cliente.preencherDetalhes(alvo);
+            boolean novo = com.camera.db.Seguidos.seguir(usuarioId, alvo, casaId);
 
             // Espelho dos projetos em background; a resposta não espera isso
             executorEspelho.submit(() -> {
                 try {
                     com.camera.db.Seguidos.espelharProjetos(alvo,
-                            saplClient.buscarProjetosDoVereador(alvo));
+                            cliente.buscarProjetosDoVereador(alvo), casaId);
                     System.out.println("Espelho de projetos concluído para " + alvo.getNome());
                 } catch (Exception e) {
                     System.out.println("Aviso: falha ao espelhar projetos de "
@@ -426,11 +509,12 @@ public class ServidorWeb {
             responderErro(troca, 405, "Método não suportado (use GET)");
             return;
         }
-        Integer usuarioId = usuarioLogadoId(troca);
-        if (usuarioId == null) {
+        com.camera.db.Usuarios.Sessao sessao = sessaoDaRequisicao(troca);
+        if (sessao == null) {
             responderErro(troca, 401, "Entre na sua conta para ver a timeline");
             return;
         }
+        Integer usuarioId = sessao.usuarioId();
         int pagina;
         try {
             pagina = Integer.parseInt(parametros(troca).getOrDefault("pagina", "1").trim());

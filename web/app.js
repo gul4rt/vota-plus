@@ -6,8 +6,6 @@
    porque cada página só tem o seu próprio markup.
    ============================================================ */
 
-const URL_SAPL_BASE = 'https://sapl.novafriburgo.rj.leg.br';
-
 /* IAs com prompt por parâmetro de URL (verificado em nov/2026).
    Gemini ficou fora: não tem ?q= suportado. Claude preenche sem enviar. */
 const IAS = [
@@ -90,6 +88,7 @@ function criarAvatar(foto, nome, classe) {
 
 const navUsuario = document.getElementById('nav-usuario');
 let usuarioLogadoNome = null;
+let usuarioCasa = null; // {id, nome, uf, url} da casa do usuário (null = padrão)
 const botaoEntrar = document.getElementById('botao-entrar');
 const botaoSair = document.getElementById('botao-sair');
 const fundoModal = document.getElementById('fundo-modal');
@@ -119,29 +118,78 @@ if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
 
   formRegistrar.addEventListener('submit', async (e) => {
     e.preventDefault();
-    await submeterConta('/api/registrar', {
+    const corpo = {
       nome: document.getElementById('registrar-nome').value.trim(),
       senha: document.getElementById('registrar-senha').value,
-    });
+    };
+    const casaSelecionada = casasNoDatalist.get(
+      document.getElementById('registrar-casa').value.trim());
+    if (casaSelecionada) {
+      corpo.casaId = casaSelecionada;
+    }
+    await submeterConta('/api/registrar', corpo);
+  });
+
+  // Seletor de cidade: filtra as 1048 casas conforme digita (Goal 5)
+  const campoCasa = document.getElementById('registrar-casa');
+  let filtroCidadesTimer = null;
+  campoCasa.addEventListener('input', () => {
+    clearTimeout(filtroCidadesTimer);
+    filtroCidadesTimer = setTimeout(buscarCasas, 300);
   });
 
   botaoSair.addEventListener('click', async () => {
     try {
       await fetch('/api/logout', { method: 'POST' });
     } finally {
-      atualizarNav(null);
+      atualizarNav(null, null);
       mostrarToast('Sessão encerrada.');
     }
   });
+}
+
+const casasNoDatalist = new Map(); // "Nome (UF)" -> id
+
+async function buscarCasas() {
+  const campo = document.getElementById('registrar-casa');
+  const lista = document.getElementById('lista-casas');
+  if (!campo || !lista) return;
+  const termo = campo.value.trim();
+  if (termo.length < 2) {
+    lista.innerHTML = '';
+    casasNoDatalist.clear();
+    return;
+  }
+  try {
+    const resposta = await fetch('/api/casas?q=' + encodeURIComponent(termo));
+    if (!resposta.ok) return;
+    const dados = await resposta.json();
+    lista.innerHTML = '';
+    casasNoDatalist.clear();
+    for (const casa of dados) {
+      const rotulo = casa.nome + ' (' + casa.uf + ')';
+      const op = document.createElement('option');
+      op.value = rotulo;
+      lista.appendChild(op);
+      casasNoDatalist.set(rotulo, casa.id);
+    }
+  } catch {
+    /* seletor é opcional; falha não bloqueia o cadastro */
+  }
 }
 
 // Verifica a sessão ao abrir a página
 (async () => {
   try {
     const resposta = await fetch('/api/eu');
-    atualizarNav(resposta.ok ? (await resposta.json()).nome : null);
+    if (resposta.ok) {
+      const dados = await resposta.json();
+      atualizarNav(dados.nome, dados.casa);
+    } else {
+      atualizarNav(null, null);
+    }
   } catch {
-    atualizarNav(null);
+    atualizarNav(null, null);
   }
 })();
 
@@ -159,7 +207,7 @@ async function submeterConta(url, corpo) {
       return;
     }
     fecharModal();
-    atualizarNav(dados.nome);
+    atualizarNav(dados.nome, dados.casa);
     mostrarToast(url.endsWith('registrar') ? 'Conta criada!' : 'Bem-vindo(a), ' + dados.nome + '!');
   } catch (erro) {
     definirModalStatus('Erro: ' + erro.message, true);
@@ -181,10 +229,11 @@ function definirModalStatus(mensagem, erro) {
   modalStatus.classList.toggle('erro', erro);
 }
 
-function atualizarNav(nome) {
+function atualizarNav(nome, casa) {
   if (!botaoEntrar || !botaoSair || !navUsuario) return; // página sem nav-conta
   const logado = !!nome;
   usuarioLogadoNome = logado ? nome : null;
+  usuarioCasa = logado ? (casa || null) : null;
   botaoEntrar.hidden = logado;
   botaoSair.hidden = !logado;
   navUsuario.hidden = !logado;
@@ -746,6 +795,14 @@ async function deseguir(seguido, item) {
 
 /* ===== Cartões compartilhados ===== */
 
+/** URL base do SAPL da casa do usuário (ou da casa padrão). */
+function urlSaplDaCasa() {
+  if (usuarioCasa && usuarioCasa.url) {
+    return usuarioCasa.url.replace(/\/+$/, '');
+  }
+  return 'https://sapl.novafriburgo.rj.leg.br';
+}
+
 /** Linha de ações de um projeto: selo de status (+ IA/copiar no feed). */
 function criarAcoesProjeto(p, comIa) {
   const acoes = document.createElement('div');
@@ -766,7 +823,7 @@ function criarAcoesProjeto(p, comIa) {
     botaoCopiar.textContent = 'Copiar link';
     botaoCopiar.title = 'Copia o link do projeto no SAPL';
     botaoCopiar.addEventListener('click', async () => {
-      const link = URL_SAPL_BASE + '/materia/' + p.idSapl;
+      const link = urlSaplDaCasa() + '/materia/' + p.idSapl;
       try {
         await navigator.clipboard.writeText(link);
         mostrarToast('Link copiado: ' + truncar(link, 40));
@@ -860,13 +917,14 @@ function criarCartaoPost(p) {
 
 /** Prompt em pt-BR para as IAs, truncado pra caber na URL. */
 function montarPromptIA(p) {
+  const cidade = usuarioCasa && usuarioCasa.nome ? usuarioCasa.nome : 'Nova Friburgo';
   const quando = p.data ? ', apresentado em ' + dataRelativa(p.data).completa : '';
   const situacao = p.emTramitacao ? 'em tramitação' : 'finalizado';
   const prompt =
     'Explique em linguagem simples o projeto legislativo ' + p.tipo + ' nº ' + p.numero +
-    '/' + p.ano + ' da Câmara Municipal de Nova Friburgo, de autoria de ' + p.autor +
+    '/' + p.ano + ' da Câmara Municipal de ' + cidade + ', de autoria de ' + p.autor +
     quando + ', atualmente ' + situacao + '. Ementa: "' + truncar(p.ementa, 500) +
-    '". Explique o que o projeto propõe e o possível impacto para o cidadão de Nova Friburgo.';
+    '". Explique o que o projeto propõe e o possível impacto para o cidadão de ' + cidade + '.';
   return truncar(prompt, 1500);
 }
 

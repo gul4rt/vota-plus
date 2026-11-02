@@ -1,6 +1,5 @@
 package com.camera.db;
 
-import com.camera.api.SaplClient;
 import com.camera.model.Projeto;
 import com.camera.model.Vereador;
 
@@ -14,7 +13,8 @@ import java.util.List;
 /**
  * Preferência persistida do usuário (dado do app) + espelhos da API do SAPL
  * (`vereador_local` e `projeto_local`), que são cache regenerável: só mudam
- * aqui, via sync do SAPL — não editar à mão.
+ * aqui, via sync do SAPL — não editar à mão. A casa do vereador vem sempre
+ * explícita (a casa do usuário que está seguindo — Goal 5).
  */
 public class Seguidos {
 
@@ -26,13 +26,13 @@ public class Seguidos {
 
     /**
      * Segue o vereador: espelha o vereador em vereador_local e registra o
-     * seguimento (PK composta — seguir de novo não duplica). Devolve false
-     * se já seguia.
+     * seguimento (PK composta — seguir de novo não duplica). casaId é a casa
+     * do usuário (e do vereador). Devolve false se já seguia.
      */
-    public static synchronized boolean seguir(int usuarioId, Vereador vereador) {
+    public static synchronized boolean seguir(int usuarioId, Vereador vereador, int casaId) {
         Connection c = Banco.conexao();
         try {
-            upsertVereadorLocal(c, vereador);
+            upsertVereadorLocal(c, vereador, casaId);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT OR IGNORE INTO seguimento (usuario_id, vereador_sapl_id) VALUES (?, ?)")) {
                 ps.setInt(1, usuarioId);
@@ -83,9 +83,9 @@ public class Seguidos {
      * percorre até 100 páginas de matérias). Upsert por id_sapl; a PK natural
      * (tipo, numero, ano, casa) é UNIQUE e protege contra duplicidade.
      */
-    public static synchronized void espelharProjetos(Vereador vereador, List<Projeto> projetos) {
+    public static synchronized void espelharProjetos(Vereador vereador,
+                                                     List<Projeto> projetos, int casaId) {
         Connection c = Banco.conexao();
-        int casaId = casaAtualId(c);
         try {
             c.setAutoCommit(false);
             try (PreparedStatement ps = c.prepareStatement(
@@ -135,7 +135,8 @@ public class Seguidos {
 
     // === Internos ===
 
-    private static void upsertVereadorLocal(Connection c, Vereador vereador) throws SQLException {
+    private static void upsertVereadorLocal(Connection c, Vereador vereador, int casaId)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 """
                 INSERT INTO vereador_local (id_sapl, casa_id, nome, nome_completo, partido, foto)
@@ -148,40 +149,12 @@ public class Seguidos {
                     foto = excluded.foto
                 """)) {
             ps.setInt(1, vereador.getId());
-            ps.setInt(2, casaAtualId(c));
+            ps.setInt(2, casaId);
             ps.setString(3, vereador.getNome());
             ps.setString(4, vereador.getNomeCompleto() != null ? vereador.getNomeCompleto() : "");
             ps.setString(5, vereador.getPartido());
             ps.setString(6, vereador.getFoto());
             ps.executeUpdate();
         }
-    }
-
-    /**
-     * Casa do SAPL que este servidor consulta, achada casando a URL base
-     * (ex.: https://sapl.novafriburgo.rj.leg.br) com a coluna url_sapl do CSV.
-     * Se nenhuma casar (CSV desatualizado), usa a primeira casa e avisa —
-     * quando o Goal 5 parametrizar por casa, isso vira busca por casa ativa.
-     */
-    private static int casaAtualId(Connection c) {
-        String base = SaplClient.BASE_URL;
-        if (base.endsWith("/api")) {
-            base = base.substring(0, base.length() - 4);
-        }
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id FROM casa_legislativa WHERE ? LIKE url_sapl || '%' "
-                        + "OR url_sapl LIKE ? || '%' ORDER BY id LIMIT 1")) {
-            ps.setString(1, base);
-            ps.setString(2, base);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Falha ao buscar casa atual: " + e.getMessage(), e);
-        }
-        System.out.println("Aviso: casa do SAPL (" + base + ") não está no CSV; usando casa id 1");
-        return 1;
     }
 }

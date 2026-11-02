@@ -22,14 +22,19 @@ public class Usuarios {
 
     private static final SecureRandom ALEATORIO = new SecureRandom();
 
+    /** Dados da sessão ativa, resolvidos por token. */
+    public record Sessao(int usuarioId, String nome, Integer casaId) {
+    }
+
     // === Contas ===
 
     /**
-     * Cria a conta e devolve o id. Validação de formato fica na rota
-     * (ServidorWeb); aqui só a regra de integridade (nome único).
-     * Devolve null se o nome já existir.
+     * Cria a conta e devolve o id. casaId pode ser null (fica com a casa
+     * padrão da instalação). Validação de formato fica na rota (ServidorWeb);
+     * aqui só a regra de integridade (nome único). Devolve null se o nome
+     * já existir.
      */
-    public static synchronized Integer registrar(String nome, String senha) {
+    public static synchronized Integer registrar(String nome, String senha, Integer casaId) {
         try {
             if (buscarPorNome(nome) != null) {
                 return null;
@@ -37,11 +42,16 @@ public class Usuarios {
             byte[] salt = novoSalt();
             byte[] hash = gerarHash(senha, salt);
             try (PreparedStatement ps = Banco.conexao().prepareStatement(
-                    "INSERT INTO usuario (nome, senha_hash, salt) VALUES (?, ?, ?)",
+                    "INSERT INTO usuario (nome, senha_hash, salt, casa_id) VALUES (?, ?, ?, ?)",
                     PreparedStatement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, nome);
                 ps.setString(2, hex(hash));
                 ps.setString(3, hex(salt));
+                if (casaId == null) {
+                    ps.setNull(4, java.sql.Types.INTEGER);
+                } else {
+                    ps.setInt(4, casaId);
+                }
                 ps.executeUpdate();
                 try (ResultSet chaves = ps.getGeneratedKeys()) {
                     chaves.next();
@@ -89,27 +99,20 @@ public class Usuarios {
         return hex(token);
     }
 
-    /** Nome do usuário dono do token, ou null se a sessão não existe. */
-    public static synchronized String nomePorToken(String token) {
+    /** Sessão (id, nome, casa) dona do token, ou null se não existe. */
+    public static synchronized Sessao sessaoPorToken(String token) {
         try (PreparedStatement ps = Banco.conexao().prepareStatement(
-                "SELECT u.nome FROM sessao s JOIN usuario u ON u.id = s.usuario_id "
-                        + "WHERE s.token = ?")) {
+                "SELECT s.usuario_id, u.nome, u.casa_id FROM sessao s "
+                        + "JOIN usuario u ON u.id = s.usuario_id WHERE s.token = ?")) {
             ps.setString(1, token);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Falha ao buscar sessão: " + e.getMessage(), e);
-        }
-    }
-
-    /** Id do usuário dono do token, ou null se a sessão não existe. */
-    public static synchronized Integer usuarioIdPorToken(String token) {
-        try (PreparedStatement ps = Banco.conexao().prepareStatement(
-                "SELECT usuario_id FROM sessao WHERE token = ?")) {
-            ps.setString(1, token);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Integer.valueOf(rs.getInt(1)) : null;
+                if (!rs.next()) {
+                    return null;
+                }
+                int casaId = rs.getInt(3);
+                boolean casaNula = rs.wasNull();
+                return new Sessao(rs.getInt(1), rs.getString(2),
+                        casaNula ? null : Integer.valueOf(casaId));
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Falha ao buscar sessão: " + e.getMessage(), e);

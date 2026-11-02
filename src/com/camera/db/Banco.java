@@ -64,6 +64,7 @@ public class Banco {
                 nome       TEXT NOT NULL UNIQUE,
                 senha_hash TEXT NOT NULL,
                 salt       TEXT NOT NULL,
+                casa_id    INTEGER REFERENCES casa_legislativa(id),
                 criado_em  TEXT NOT NULL DEFAULT (datetime('now'))
             )
             """,
@@ -122,6 +123,14 @@ public class Banco {
             for (String ddl : ddls) {
                 st.execute(ddl);
             }
+        }
+        // Migration leve para bancos criados antes do Goal 5 (CREATE TABLE IF
+        // NOT EXISTS não acrescenta coluna em tabela existente). Falhar com
+        // "duplicate column" é o caso normal de banco novo/atualizado.
+        try (Statement st = conexao.createStatement()) {
+            st.execute("ALTER TABLE usuario ADD COLUMN casa_id INTEGER REFERENCES casa_legislativa(id)");
+        } catch (SQLException jaExiste) {
+            // coluna já existe: nada a fazer
         }
     }
 
