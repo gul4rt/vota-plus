@@ -15,6 +15,10 @@
 
 * { box-sizing: border-box; }
 
+/* O atributo hidden perde de qualquer display explícito em classe; esta regra
+   devolve a prioridade dele (modal, botões da navbar, tabelas, spinner...). */
+[hidden] { display: none !important; }
+
 body {
   font-family: "Inter", sans-serif;
   margin: 0;
@@ -456,3 +460,88 @@ td.col-ementa { min-width: 280px; }
   .vereador-topo { justify-content: center; text-align: center; }
   .vereador-topo .tags { justify-content: center; }
 }
+
+/* ===== Conta na navbar ===== */
+.nav-conta { display: flex; align-items: center; gap: 10px; }
+
+.nav-usuario { font-weight: 600; color: var(--texto-suave); }
+.nav-usuario strong { color: var(--azul-escuro); }
+
+/* ===== Modal ===== */
+.fundo-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 43, 58, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 100;
+}
+
+.modal {
+  position: relative;
+  background: var(--branco);
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+  padding: 28px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.modal h2 { margin-bottom: 4px; }
+
+.fechar-modal {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  border: none;
+  background: none;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.fechar-modal:hover { color: var(--azul-escuro); }
+
+.form-conta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--borda);
+}
+.form-conta:first-of-type { border-top: none; padding-top: 6px; }
+
+.form-conta input {
+  padding: 10px 12px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  font: inherit;
+}
+.form-conta input:focus {
+  outline: 2px solid var(--teal);
+  border-color: var(--teal);
+}
+
+/* ===== Seguir vereador ===== */
+#botao-seguir {
+  margin-left: auto;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+/* Estado "seguindo": mesmo visual do botão secundário */
+.botao-seguindo,
+.botao-seguindo:hover:not(:disabled) {
+  background: var(--azul-claro);
+  color: var(--azul-escuro);
+}
+
+@media (max-width: 640px) {
+  #botao-seguir { margin-left: 0; }
+}
+
+/* ===== Timeline ===== */
+.timeline-mais { display: flex; justify-content: center; margin-top: 18px; }

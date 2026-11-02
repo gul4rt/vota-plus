@@ -9,10 +9,14 @@ const cartaoVereador = document.getElementById('cartao-vereador');
 const tabela = document.getElementById('tabela-projetos');
 const corpoTabela = document.getElementById('corpo-tabela');
 
-document.getElementById('form-busca').addEventListener('submit', (e) => {
-  e.preventDefault();
-  buscarVereadores();
-});
+// Este arquivo roda em consulta.html e timeline.html: os elementos de busca
+// só existem na consulta, então o wiring é condicional.
+if (document.getElementById('form-busca')) {
+  document.getElementById('form-busca').addEventListener('submit', (e) => {
+    e.preventDefault();
+    buscarVereadores();
+  });
+}
 
 async function buscarVereadores() {
   const nome = campoNome.value.trim();
@@ -135,6 +139,7 @@ function preencherCartao(v) {
   }
 
   cartaoVereador.hidden = false;
+  prepararBotaoSeguir(v.id);
 }
 
 function adicionarDado(lista, rotulo, valor) {
@@ -207,4 +212,283 @@ function definirStatus(mensagem, ocupado) {
     listaVereadores.innerHTML = '';
     corpoTabela.innerHTML = '';
   }
+}
+
+// ===== Conta e sessão =====
+
+const navUsuario = document.getElementById('nav-usuario');
+let usuarioLogadoNome = null;
+const botaoEntrar = document.getElementById('botao-entrar');
+const botaoSair = document.getElementById('botao-sair');
+const fundoModal = document.getElementById('fundo-modal');
+const botaoFecharModal = document.getElementById('botao-fechar-modal');
+const modalStatus = document.getElementById('modal-status');
+const formEntrar = document.getElementById('form-entrar');
+const formRegistrar = document.getElementById('form-registrar');
+
+// O nav-conta e o modal existem nas duas páginas; a guarda evita o script
+// inteiro morrer se algum dia uma página carregar app.js sem eles
+if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
+    && formEntrar && formRegistrar) {
+  botaoEntrar.addEventListener('click', () => abrirModal(false));
+  botaoFecharModal.addEventListener('click', fecharModal);
+  fundoModal.addEventListener('click', (e) => {
+    if (e.target === fundoModal) fecharModal(); // clique fora do cartão fecha
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !fundoModal.hidden) fecharModal();
+  });
+
+  formEntrar.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await submeterConta('/api/login', {
+      nome: document.getElementById('entrar-nome').value.trim(),
+      senha: document.getElementById('entrar-senha').value,
+    });
+  });
+
+  formRegistrar.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await submeterConta('/api/registrar', {
+      nome: document.getElementById('registrar-nome').value.trim(),
+      senha: document.getElementById('registrar-senha').value,
+    });
+  });
+
+  botaoSair.addEventListener('click', async () => {
+    try {
+      await fetch('/api/logout', { method: 'POST' });
+    } finally {
+      atualizarNav(null);
+    }
+  });
+}
+
+// Verifica a sessão ao abrir a página
+(async () => {
+  try {
+    const resposta = await fetch('/api/eu');
+    if (resposta.ok) {
+      atualizarNav((await resposta.json()).nome);
+    } else {
+      atualizarNav(null);
+    }
+  } catch {
+    atualizarNav(null);
+  }
+})();
+
+async function submeterConta(url, corpo) {
+  definirModalStatus('Enviando...', false);
+  try {
+    const resposta = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(corpo),
+    });
+    const dados = await resposta.json();
+    if (!resposta.ok) {
+      definirModalStatus('Erro: ' + (dados.erro || 'Falha na operação'), true);
+      return;
+    }
+    fecharModal();
+    atualizarNav(dados.nome);
+  } catch (erro) {
+    definirModalStatus('Erro: ' + erro.message, true);
+  }
+}
+
+function abrirModal(mostrandoErro) {
+  fundoModal.hidden = false;
+  modalStatus.textContent = '';
+  if (!mostrandoErro) {
+    document.getElementById('entrar-nome').focus();
+  }
+}
+
+function fecharModal() {
+  fundoModal.hidden = true;
+}
+
+function definirModalStatus(mensagem, erro) {
+  modalStatus.textContent = mensagem;
+  modalStatus.classList.toggle('erro', erro);
+}
+
+function atualizarNav(nome) {
+  if (!botaoEntrar || !botaoSair || !navUsuario) return; // página sem nav-conta
+  const logado = !!nome;
+  usuarioLogadoNome = logado ? nome : null;
+  botaoEntrar.hidden = logado;
+  botaoSair.hidden = !logado;
+  navUsuario.hidden = !logado;
+  if (logado) {
+    // textContent (não innerHTML): o nome vem de fora
+    navUsuario.textContent = '';
+    const rotulo = document.createElement('span');
+    rotulo.textContent = 'Olá, ';
+    const forte = document.createElement('strong');
+    forte.textContent = nome;
+    navUsuario.appendChild(rotulo);
+    navUsuario.appendChild(forte);
+  }
+  recarregarSeguidos();
+  recarregarTimeline();
+}
+
+// ===== Seguir vereador =====
+
+const botaoSeguir = document.getElementById('botao-seguir');
+const seguidosSet = new Set(); // ids dos vereadores que o usuário logado segue
+let vereadorAtualId = null;
+
+// O botão só existe na consulta.html: sem esta guarda, o addEventListener
+// estoura na timeline e mata o script inteiro (timeline para de carregar)
+if (botaoSeguir) {
+  botaoSeguir.addEventListener('click', async () => {
+    if (!usuarioLogadoNome) {
+      abrirModal(false); // precisa estar logado para seguir
+      return;
+    }
+    if (vereadorAtualId == null) {
+      return;
+    }
+    const seguindo = seguidosSet.has(vereadorAtualId);
+    botaoSeguir.disabled = true;
+    try {
+      const resposta = await fetch('/api/seguidos', {
+        method: seguindo ? 'DELETE' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: vereadorAtualId }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) {
+        definirStatus('Erro: ' + (dados.erro || 'Falha ao atualizar seguimento'), true);
+        return;
+      }
+      if (seguindo) {
+        seguidosSet.delete(vereadorAtualId);
+      } else {
+        seguidosSet.add(vereadorAtualId);
+        definirStatus('Seguindo! A timeline deste vereador será montada em instantes.', false);
+      }
+      pintarBotaoSeguir();
+    } catch (erro) {
+      definirStatus('Erro: ' + erro.message, true);
+    } finally {
+      botaoSeguir.disabled = false;
+    }
+  });
+}
+
+// Chamado no preencherCartao: mostra o estado certo do botão
+function prepararBotaoSeguir(id) {
+  if (!botaoSeguir) return; // elemento só existe na consulta
+  vereadorAtualId = id;
+  botaoSeguir.hidden = false;
+  pintarBotaoSeguir();
+}
+
+function pintarBotaoSeguir() {
+  if (!botaoSeguir) return;
+  const seguindo = vereadorAtualId != null && seguidosSet.has(vereadorAtualId);
+  botaoSeguir.textContent = seguindo ? 'Seguindo' : 'Seguir';
+  botaoSeguir.classList.toggle('botao-primario', !seguindo);
+  botaoSeguir.classList.toggle('botao-seguindo', seguindo);
+}
+
+async function recarregarSeguidos() {
+  seguidosSet.clear();
+  if (!usuarioLogadoNome) {
+    pintarBotaoSeguir();
+    return;
+  }
+  try {
+    const resposta = await fetch('/api/seguidos');
+    if (resposta.ok) {
+      for (const s of await resposta.json()) {
+        seguidosSet.add(s.id);
+      }
+    }
+  } catch {
+    // sem lista, o botão mostra "Seguir" e o POST corrige no servidor
+  }
+  pintarBotaoSeguir();
+}
+
+// ===== Timeline =====
+const statusTimeline = document.getElementById('status-timeline');
+const tabelaTimeline = document.getElementById('tabela-timeline');
+const corpoTimeline = document.getElementById('corpo-timeline');
+const botaoMais = document.getElementById('botao-mais');
+let paginaTimeline = 0;
+
+if (botaoMais) {
+  botaoMais.addEventListener('click', () => carregarTimeline(true));
+}
+
+async function recarregarTimeline() {
+  if (!corpoTimeline) return; // página sem timeline
+  paginaTimeline = 0;
+  corpoTimeline.innerHTML = '';
+  tabelaTimeline.hidden = true;
+  botaoMais.hidden = true;
+  if (!usuarioLogadoNome) {
+    definirStatusTimeline(
+      'Entre na sua conta para ver a timeline dos vereadores que você segue.', false);
+    return;
+  }
+  await carregarTimeline(false);
+}
+
+async function carregarTimeline(mais) {
+  const pagina = paginaTimeline + 1;
+  definirStatusTimeline('Carregando...', false);
+  botaoMais.disabled = true;
+  try {
+    const resposta = await fetch('/api/timeline?pagina=' + pagina);
+    const dados = await resposta.json();
+    if (!resposta.ok) {
+      throw new Error(dados.erro || 'Erro ao carregar a timeline');
+    }
+    if (!mais) {
+      corpoTimeline.innerHTML = '';
+    }
+    paginaTimeline = pagina;
+    for (const p of dados.projetos) {
+      adicionarLinhaTimeline(p);
+    }
+    tabelaTimeline.hidden = corpoTimeline.rows.length === 0;
+    if (corpoTimeline.rows.length === 0) {
+      definirStatusTimeline(
+        'Nada por aqui ainda. Siga vereadores na Consulta para montar sua timeline.', false);
+    } else {
+      definirStatusTimeline(
+        'Exibindo ' + corpoTimeline.rows.length + ' projeto(s).', false);
+    }
+    botaoMais.hidden = !dados.temMais;
+  } catch (erro) {
+    definirStatusTimeline('Erro: ' + erro.message, true);
+  } finally {
+    botaoMais.disabled = false;
+  }
+}
+
+function adicionarLinhaTimeline(p) {
+  const linha = document.createElement('tr');
+  linha.innerHTML =
+    '<td>' + escapar(p.autor) + '</td>' +
+    '<td>' + escapar(p.tipo) + '</td>' +
+    '<td>' + p.numero + '/' + p.ano + '</td>' +
+    '<td>' + escapar(p.data || '-') + '</td>' +
+    '<td class="col-ementa">' + escapar(p.ementa) + '</td>' +
+    '<td class="celula-status"><span class="' +
+    (p.emTramitacao ? 'status-tramitando' : 'status-finalizado') + '">' +
+    (p.emTramitacao ? 'Em tramitação' : 'Finalizado') + '</span></td>';
+  corpoTimeline.appendChild(linha);
+}
+
+function definirStatusTimeline(mensagem, erro) {
+  statusTimeline.textContent = mensagem;
+  statusTimeline.classList.toggle('erro', erro);
 }

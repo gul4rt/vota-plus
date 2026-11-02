@@ -16,6 +16,12 @@
       <div class="nav-links">
         <a href="index.html">Início</a>
         <a href="consulta.html" class="ativo">Consulta</a>
+        <a href="timeline.html">Timeline</a>
+      </div>
+      <div class="nav-conta" id="nav-conta">
+        <span id="nav-usuario" class="nav-usuario" hidden></span>
+        <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
+        <button id="botao-entrar" class="botao botao-primario">Entrar</button>
       </div>
     </div>
   </nav>
@@ -50,6 +56,7 @@
             <p id="vereador-nome-completo" class="texto-suave"></p>
             <div id="vereador-tags" class="tags"></div>
           </div>
+          <button id="botao-seguir" class="botao botao-primario" hidden></button>
         </div>
         <dl id="vereador-dados" class="vereador-dados"></dl>
         <details id="vereador-biografia-detalhes" hidden>
@@ -114,6 +121,29 @@
         — Sistema de Apoio ao Processo Legislativo da Câmara Municipal de Nova Friburgo.</p>
     </div>
   </footer>
+
+  <!-- Modal de conta (entrar / criar conta) -->
+  <div id="fundo-modal" class="fundo-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+      <button id="botao-fechar-modal" class="fechar-modal" aria-label="Fechar">&times;</button>
+      <h2 id="modal-titulo">Sua conta</h2>
+      <p id="modal-status" class="status"></p>
+
+      <form id="form-entrar" class="form-conta">
+        <h3>Entrar</h3>
+        <input type="text" id="entrar-nome" placeholder="Nome de usuário" autocomplete="username">
+        <input type="password" id="entrar-senha" placeholder="Senha" autocomplete="current-password">
+        <button type="submit" class="botao botao-primario">Entrar</button>
+      </form>
+
+      <form id="form-registrar" class="form-conta">
+        <h3>Criar conta</h3>
+        <input type="text" id="registrar-nome" placeholder="Nome de usuário (3–40 caracteres)" autocomplete="username">
+        <input type="password" id="registrar-senha" placeholder="Senha (mínimo 6 caracteres)" autocomplete="new-password">
+        <button type="submit" class="botao botao-secundario">Criar conta</button>
+      </form>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

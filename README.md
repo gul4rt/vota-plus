@@ -18,6 +18,9 @@ docker compose up --build
 
 Depois acesse **http://localhost:8080** no navegador. Para parar: `Ctrl+C`.
 
+O banco SQLite do container fica no volume nomeado `votaplus-db`, então as contas
+criadas sobrevivem a `docker compose up --build` seguintes.
+
 Alternativa sem compose:
 
 ```bash
@@ -27,14 +30,15 @@ docker run --rm -p 8080:8080 votaplus
 
 ## Como rodar sem Docker
 
-Requisitos: JDK 17 ou superior (o jar do Gson já vem em `lib/`).
+Requisitos: JDK 17 ou superior (os jars do Gson e do SQLite já vêm em `lib/`).
 
 ```bash
-javac -encoding UTF-8 -cp lib/gson-2.10.1.jar -d bin $(find src -name "*.java")
-java -cp bin:lib/gson-2.10.1.jar com.camera.server.ServidorWeb
+javac -encoding UTF-8 -cp "lib/*" -d bin $(find src -name "*.java")
+java -cp "bin:lib/*" com.camera.server.ServidorWeb
 ```
 
-Acessar **http://localhost:8080** (rodar a partir da raiz do projeto).
+Acessar **http://localhost:8080** (rodar a partir da raiz do projeto — é lá que o
+servidor encontra as páginas `web/` e cria o banco SQLite `votaplus.db`).
 
 ## Como usar
 
@@ -42,6 +46,9 @@ Acessar **http://localhost:8080** (rodar a partir da raiz do projeto).
 2. Digite o nome (ou parte do nome) do vereador e clique em **Buscar**.
 3. Se houver mais de um resultado, clique no correto na lista.
 4. Veja o cartão do vereador e a tabela com os projetos apresentados.
+5. Crie uma conta (botão **Entrar**) e clique em **Seguir** nos vereadores que
+   quiser acompanhar — a **Timeline** passa a reunir os projetos deles, mais
+   recentes primeiro.
 
 > A primeira busca de projetos pode demorar alguns segundos: a API do SAPL não
 > aceita filtros, então o servidor percorre as matérias página a página.

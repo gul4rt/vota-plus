@@ -31,7 +31,8 @@ import java.util.Map;
  */
 public class SaplClient {
 
-    private static final String BASE_URL = "https://sapl.novafriburgo.rj.leg.br/api";
+    /** Público para o db/ casar a casa legislativa pela URL (ver Seguidos.casaAtualId). */
+    public static final String BASE_URL = "https://sapl.novafriburgo.rj.leg.br/api";
     private static final int TIMEOUT_SEGUNDOS = 30;
     private static final int MAX_PAGINAS_MATERIAS = 100; // limite para não travar
 

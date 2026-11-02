@@ -1,0 +1,62 @@
+package com.camera.db;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Timeline: projetos dos vereadores seguidos pelo usuário, direto do espelho
+ * `projeto_local` (não fala com o SAPL — por isso é instantânea).
+ */
+public class Timeline {
+
+    /** Uma linha do feed, já com o nome do autor (do espelho do vereador). */
+    public record Item(int idSapl, String tipoSigla, int numero, int ano,
+                       String data, String ementa, boolean emTramitacao, String autor) {
+    }
+
+    public static final int TAMANHO_PAGINA = 20;
+
+    /**
+     * Página N (a partir de 1) dos projetos dos vereadores seguidos, na ordem
+     * definida no projeto: data DESC (NULL por último), ano DESC, numero DESC.
+     * Busca TAMANHO_PAGINA + 1 para o front saber se há "carregar mais".
+     */
+    public static synchronized List<Item> projetosDosSeguidos(int usuarioId, int pagina) {
+        String sql = """
+                SELECT p.id_sapl, p.tipo_sigla, p.numero, p.ano, p.data, p.ementa,
+                       p.em_tramitacao, v.nome
+                FROM projeto_local p
+                JOIN seguimento s ON s.vereador_sapl_id = p.autor_id
+                LEFT JOIN vereador_local v ON v.id_sapl = p.autor_id
+                WHERE s.usuario_id = ?
+                ORDER BY p.data DESC NULLS LAST, p.ano DESC, p.numero DESC
+                LIMIT ? OFFSET ?
+                """;
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(sql)) {
+            ps.setInt(1, usuarioId);
+            ps.setInt(2, TAMANHO_PAGINA + 1);
+            ps.setInt(3, (pagina - 1) * TAMANHO_PAGINA);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Item> itens = new ArrayList<>();
+                while (rs.next()) {
+                    itens.add(new Item(
+                            rs.getInt(1),
+                            rs.getString(2),
+                            rs.getInt(3),
+                            rs.getInt(4),
+                            rs.getString(5),
+                            rs.getString(6),
+                            rs.getInt(7) == 1,
+                            rs.getString(8)));
+                }
+                return itens;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao buscar timeline: " + e.getMessage(), e);
+        }
+    }
+}

@@ -9,7 +9,9 @@ import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -23,28 +25,45 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
- * Servidor web simples: serve os arquivos da pasta web/ e expõe duas
- * rotas de API que a página usa para consultar o SAPL.
+ * Servidor web simples: serve os arquivos da pasta web/ e expõe
+ * rotas de API que as páginas usam para consultar o SAPL e gerenciar
+ * a conta do usuário.
  *
  * Rotas:
- *   GET /api/vereadores?nome=...  -> lista de vereadores que casam com o nome
- *   GET /api/projetos?id=...      -> projetos do vereador com esse id
+ *   GET  /api/vereadores?nome=...  -> lista de vereadores que casam com o nome
+ *   GET  /api/vereador?id=...      -> cartão do vereador com esse id
+ *   GET  /api/projetos?id=...      -> projetos do vereador com esse id
+ *   POST /api/registrar            -> cria conta {nome, senha} (cookie de sessão)
+ *   POST /api/login                -> entra {nome, senha} (cookie de sessão)
+ *   POST /api/logout               -> sai (apaga o cookie e a sessão)
+ *   GET  /api/eu                   -> quem está logado {nome} (401 se ninguém)
  */
 public class ServidorWeb {
 
     private static final int PORTA = 8080;
     private static final Path PASTA_WEB = Paths.get("web");
+    private static final String COOKIE_SESSAO = "sessao";
 
     private final SaplClient saplClient = new SaplClient();
     private final Gson gson = new Gson();
+    /** Fila única p/ espelhar projetos no banco (busca lenta no SAPL roda fora da resposta). */
+    private final java.util.concurrent.ExecutorService executorEspelho =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     public static void main(String[] args) throws IOException {
+        com.camera.db.Banco.abrir();
         HttpServer servidor = HttpServer.create(new InetSocketAddress(PORTA), 0);
         ServidorWeb app = new ServidorWeb();
         servidor.createContext("/", app::responderArquivoEstatico);
         servidor.createContext("/api/vereadores", app::responderVereadores);
         servidor.createContext("/api/vereador", app::responderVereador);
         servidor.createContext("/api/projetos", app::responderProjetos);
+        servidor.createContext("/api/registrar", app::responderRegistrar);
+        servidor.createContext("/api/login", app::responderLogin);
+        servidor.createContext("/api/logout", app::responderLogout);
+        servidor.createContext("/api/eu", app::responderEu);
+        servidor.createContext("/api/seguidos", app::responderSeguidos);
+        servidor.createContext("/api/timeline", app::responderTimeline);
         // Pool de threads: a busca de projetos pode demorar (várias páginas da API)
         servidor.setExecutor(Executors.newFixedThreadPool(4));
         servidor.start();
@@ -164,6 +183,279 @@ public class ServidorWeb {
         return null;
     }
 
+    // === Rotas de conta e sessão ===
+
+    private void responderRegistrar(HttpExchange troca) throws IOException {
+        JsonObject corpo = lerCorpoJson(troca);
+        if (corpo == null) {
+            return; // já respondeu com erro
+        }
+        String nome = corpo.has("nome") ? corpo.get("nome").getAsString().trim() : "";
+        String senha = corpo.has("senha") ? corpo.get("senha").getAsString() : "";
+        String erro = validarCredenciais(nome, senha);
+        if (erro != null) {
+            responderErro(troca, 400, erro);
+            return;
+        }
+        Integer id = com.camera.db.Usuarios.registrar(nome, senha);
+        if (id == null) {
+            responderErro(troca, 409, "Este nome de usuário já está em uso");
+            return;
+        }
+        entrarCom(troca, id, nome);
+    }
+
+    private void responderLogin(HttpExchange troca) throws IOException {
+        JsonObject corpo = lerCorpoJson(troca);
+        if (corpo == null) {
+            return;
+        }
+        String nome = corpo.has("nome") ? corpo.get("nome").getAsString().trim() : "";
+        String senha = corpo.has("senha") ? corpo.get("senha").getAsString() : "";
+        if (nome.isEmpty() || senha.isEmpty()) {
+            responderErro(troca, 400, "Informe nome e senha");
+            return;
+        }
+        Integer id = com.camera.db.Usuarios.autenticar(nome, senha);
+        if (id == null) {
+            responderErro(troca, 401, "Nome ou senha incorretos");
+            return;
+        }
+        entrarCom(troca, id, nome);
+    }
+
+    private void responderLogout(HttpExchange troca) throws IOException {
+        String token = tokenDaSessao(troca);
+        if (token != null) {
+            com.camera.db.Usuarios.encerrarSessao(token);
+        }
+        // Max-Age=0 apaga o cookie no navegador
+        troca.getResponseHeaders().add("Set-Cookie",
+                COOKIE_SESSAO + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+        responderJson(troca, 200, "{\"saiu\": true}");
+    }
+
+    private void responderEu(HttpExchange troca) throws IOException {
+        String nome = usuarioLogado(troca);
+        if (nome == null) {
+            responderErro(troca, 401, "Não autenticado");
+            return;
+        }
+        JsonObject obj = new JsonObject();
+        obj.addProperty("nome", nome);
+        responderJson(troca, 200, gson.toJson(obj));
+    }
+
+    /** Comum a registrar/login: cria a sessão e manda o cookie HttpOnly. */
+    private void entrarCom(HttpExchange troca, int id, String nome) throws IOException {
+        String token = com.camera.db.Usuarios.criarSessao(id);
+        troca.getResponseHeaders().add("Set-Cookie",
+                COOKIE_SESSAO + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+        JsonObject obj = new JsonObject();
+        obj.addProperty("nome", nome);
+        responderJson(troca, 200, gson.toJson(obj));
+    }
+
+    /**
+     * Validação de formato antes de gravar (regra KISS: 3–40 caracteres para o
+     * nome, senha de no mínimo 6). Devolve a mensagem de erro ou null se ok.
+     */
+    private String validarCredenciais(String nome, String senha) {
+        if (nome.length() < 3 || nome.length() > 40) {
+            return "O nome deve ter entre 3 e 40 caracteres";
+        }
+        if (senha.length() < 6 || senha.length() > 100) {
+            return "A senha deve ter entre 6 e 100 caracteres";
+        }
+        return null;
+    }
+
+    /** Lê o corpo da requisição como JSON; responde 400 e devolve null se inválido. */
+    private JsonObject lerCorpoJson(HttpExchange troca) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader leitor = new BufferedReader(
+                new InputStreamReader(troca.getRequestBody(), StandardCharsets.UTF_8))) {
+            for (String linha; (linha = leitor.readLine()) != null; ) {
+                sb.append(linha);
+            }
+        }
+        try {
+            return com.google.gson.JsonParser.parseString(sb.toString()).getAsJsonObject();
+        } catch (Exception e) {
+            responderErro(troca, 400, "Corpo da requisição deve ser um JSON válido");
+            return null;
+        }
+    }
+
+    /** Token do cookie de sessão, ou null se não veio/sessão inexistente. */
+    private String tokenDaSessao(HttpExchange troca) {
+        List<String> cookies = troca.getRequestHeaders().get("Cookie");
+        if (cookies == null) {
+            return null;
+        }
+        for (String cabecalho : cookies) {
+            for (String parte : cabecalho.split(";")) {
+                String[] par = parte.trim().split("=", 2);
+                if (par.length == 2 && par[0].equals(COOKIE_SESSAO) && !par[1].isEmpty()) {
+                    return par[1];
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Nome do usuário logado nesta requisição, ou null. */
+    private String usuarioLogado(HttpExchange troca) {
+        String token = tokenDaSessao(troca);
+        return token == null ? null : com.camera.db.Usuarios.nomePorToken(token);
+    }
+
+    /** Id do usuário logado nesta requisição, ou null se não está logado. */
+    private Integer usuarioLogadoId(HttpExchange troca) {
+        String token = tokenDaSessao(troca);
+        return token == null ? null : com.camera.db.Usuarios.usuarioIdPorToken(token);
+    }
+
+    // === Rotas de "seguir vereador" ===
+
+    /**
+     * POST = seguir, DELETE = deixar de seguir (corpo {id} do vereador),
+     * GET = lista do que este usuário segue. Seguir é rápido (só o registro +
+     * espelho do vereador); o espelho dos PROJETOS roda async porque a busca
+     * no SAPL percorre até 100 páginas de matérias.
+     */
+    private void responderSeguidos(HttpExchange troca) throws IOException {
+        String metodo = troca.getRequestMethod();
+        if (metodo.equals("GET")) {
+            Integer usuarioId = usuarioLogadoId(troca);
+            if (usuarioId == null) {
+                responderErro(troca, 401, "Não autenticado");
+                return;
+            }
+            JsonArray array = new JsonArray();
+            for (com.camera.db.Seguidos.Seguido s : com.camera.db.Seguidos.listarSeguidos(usuarioId)) {
+                JsonObject obj = new JsonObject();
+                obj.addProperty("id", s.vereadorId());
+                obj.addProperty("nome", s.nome() != null ? s.nome() : "");
+                obj.addProperty("foto", s.foto() != null ? s.foto() : "");
+                obj.addProperty("partido", s.partido() != null ? s.partido() : "");
+                obj.addProperty("desde", s.desde() != null ? s.desde() : "");
+                array.add(obj);
+            }
+            responderJson(troca, 200, gson.toJson(array));
+            return;
+        }
+        if (!metodo.equals("POST") && !metodo.equals("DELETE")) {
+            responderErro(troca, 405, "Método não suportado (use GET, POST ou DELETE)");
+            return;
+        }
+
+        Integer usuarioId = usuarioLogadoId(troca);
+        if (usuarioId == null) {
+            responderErro(troca, 401, "Entre na sua conta para seguir vereadores");
+            return;
+        }
+        JsonObject corpo = lerCorpoJson(troca);
+        if (corpo == null) {
+            return;
+        }
+        int vereadorId;
+        try {
+            vereadorId = corpo.get("id").getAsInt();
+        } catch (Exception e) {
+            responderErro(troca, 400, "Informe o parâmetro id (numérico) do vereador");
+            return;
+        }
+
+        if (metodo.equals("DELETE")) {
+            com.camera.db.Seguidos.deixarDeSeguir(usuarioId, vereadorId);
+            JsonObject resposta = new JsonObject();
+            resposta.addProperty("seguindo", false);
+            responderJson(troca, 200, gson.toJson(resposta));
+            return;
+        }
+
+        try {
+            Vereador alvo = encontrarVereadorPorId(vereadorId);
+            if (alvo == null) {
+                responderErro(troca, 404, "Vereador não encontrado");
+                return;
+            }
+            // Espelho do vereador precisa dos detalhes (partido/foto) — busca sob demanda
+            saplClient.preencherDetalhes(alvo);
+            boolean novo = com.camera.db.Seguidos.seguir(usuarioId, alvo);
+
+            // Espelho dos projetos em background; a resposta não espera isso
+            executorEspelho.submit(() -> {
+                try {
+                    com.camera.db.Seguidos.espelharProjetos(alvo,
+                            saplClient.buscarProjetosDoVereador(alvo));
+                    System.out.println("Espelho de projetos concluído para " + alvo.getNome());
+                } catch (Exception e) {
+                    System.out.println("Aviso: falha ao espelhar projetos de "
+                            + alvo.getNome() + ": " + e.getMessage());
+                }
+            });
+
+            JsonObject resposta = new JsonObject();
+            resposta.addProperty("seguindo", true);
+            resposta.addProperty("nome", alvo.getNome());
+            resposta.addProperty("novo", novo);
+            responderJson(troca, 200, gson.toJson(resposta));
+        } catch (SaplClient.SaplApiException e) {
+            responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());
+        }
+    }
+
+    /** GET /api/timeline?pagina=N — feed dos vereadores seguidos (do espelho, é rápido). */
+    private void responderTimeline(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("GET")) {
+            responderErro(troca, 405, "Método não suportado (use GET)");
+            return;
+        }
+        Integer usuarioId = usuarioLogadoId(troca);
+        if (usuarioId == null) {
+            responderErro(troca, 401, "Entre na sua conta para ver a timeline");
+            return;
+        }
+        int pagina;
+        try {
+            pagina = Integer.parseInt(parametros(troca).getOrDefault("pagina", "1").trim());
+        } catch (NumberFormatException e) {
+            responderErro(troca, 400, "O parâmetro pagina deve ser numérico");
+            return;
+        }
+        if (pagina < 1) {
+            pagina = 1;
+        }
+        List<com.camera.db.Timeline.Item> itens =
+                com.camera.db.Timeline.projetosDosSeguidos(usuarioId, pagina);
+
+        // O último item, quando presente, indica que existe página seguinte
+        boolean temMais = itens.size() > com.camera.db.Timeline.TAMANHO_PAGINA;
+        if (temMais) {
+            itens = itens.subList(0, com.camera.db.Timeline.TAMANHO_PAGINA);
+        }
+
+        JsonArray array = new JsonArray();
+        for (com.camera.db.Timeline.Item item : itens) {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("tipo", item.tipoSigla());
+            obj.addProperty("numero", item.numero());
+            obj.addProperty("ano", item.ano());
+            obj.addProperty("data", item.data() != null ? item.data() : "");
+            obj.addProperty("ementa", item.ementa() != null ? item.ementa() : "");
+            obj.addProperty("emTramitacao", item.emTramitacao());
+            obj.addProperty("autor", item.autor() != null ? item.autor() : "");
+            array.add(obj);
+        }
+        JsonObject resposta = new JsonObject();
+        resposta.addProperty("pagina", pagina);
+        resposta.addProperty("temMais", temMais);
+        resposta.add("projetos", array);
+        responderJson(troca, 200, gson.toJson(resposta));
+    }
+
     // === Arquivos estáticos ===
 
     private void responderArquivoEstatico(HttpExchange troca) throws IOException {
@@ -178,6 +470,9 @@ public class ServidorWeb {
         }
         byte[] conteudo = Files.readAllBytes(arquivo);
         troca.getResponseHeaders().set("Content-Type", tipoMime(arquivo.getFileName().toString()));
+        // Sem versionamento de assets, manda revalidar sempre — evita o navegador
+        // rodar JS/CSS velho depois de uma atualização (bug do modal "Enviando...")
+        troca.getResponseHeaders().set("Cache-Control", "no-cache");
         troca.sendResponseHeaders(200, conteudo.length);
         try (OutputStream out = troca.getResponseBody()) {
             out.write(conteudo);

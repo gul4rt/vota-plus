@@ -3,3 +3,11 @@ services:
     build: .
     ports:
       - "8080:8080"
+    environment:
+      # Banco fora da imagem, num volume, pra sobreviver a rebuilds
+      VOTAPLUS_DB: /app/data/votaplus.db
+    volumes:
+      - votaplus-db:/app/data
+
+volumes:
+  votaplus-db:

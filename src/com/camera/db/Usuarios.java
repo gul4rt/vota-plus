@@ -1,0 +1,176 @@
+package com.camera.db;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+
+/**
+ * Dados do app (fonte da verdade): contas de usuário e sessões.
+ * Todo SQL de conta/sessão vive aqui; hashing com PBKDF2 do JDK puro.
+ */
+public class Usuarios {
+
+    private static final int ITERACOES_PBKDF2 = 100_000;
+    private static final int TAM_SALT = 16;    // bytes
+    private static final int TAM_HASH = 32;    // bytes
+    private static final int TAM_TOKEN = 32;   // bytes
+
+    private static final SecureRandom ALEATORIO = new SecureRandom();
+
+    // === Contas ===
+
+    /**
+     * Cria a conta e devolve o id. Validação de formato fica na rota
+     * (ServidorWeb); aqui só a regra de integridade (nome único).
+     * Devolve null se o nome já existir.
+     */
+    public static synchronized Integer registrar(String nome, String senha) {
+        try {
+            if (buscarPorNome(nome) != null) {
+                return null;
+            }
+            byte[] salt = novoSalt();
+            byte[] hash = gerarHash(senha, salt);
+            try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                    "INSERT INTO usuario (nome, senha_hash, salt) VALUES (?, ?, ?)",
+                    PreparedStatement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, nome);
+                ps.setString(2, hex(hash));
+                ps.setString(3, hex(salt));
+                ps.executeUpdate();
+                try (ResultSet chaves = ps.getGeneratedKeys()) {
+                    chaves.next();
+                    return chaves.getInt(1);
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao registrar usuário: " + e.getMessage(), e);
+        }
+    }
+
+    /** Autentica; devolve o id do usuário ou null se nome/senha não casarem. */
+    public static synchronized Integer autenticar(String nome, String senha) {
+        try {
+            String[] registro = buscarPorNome(nome);
+            if (registro == null) {
+                return null;
+            }
+            byte[] hashTentativa = gerarHash(senha, hexParaBytes(registro[1]));
+            byte[] hashSalvo = hexParaBytes(registro[0]);
+            // MessageDigest.isEqual: comparação em tempo constante
+            if (MessageDigest.isEqual(hashTentativa, hashSalvo)) {
+                return Integer.valueOf(registro[2]);
+            }
+            return null;
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao autenticar: " + e.getMessage(), e);
+        }
+    }
+
+    // === Sessões ===
+
+    /** Cria uma sessão nova e devolve o token (vai pro cookie HttpOnly). */
+    public static synchronized String criarSessao(int usuarioId) {
+        byte[] token = new byte[TAM_TOKEN];
+        ALEATORIO.nextBytes(token);
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "INSERT INTO sessao (token, usuario_id) VALUES (?, ?)")) {
+            ps.setString(1, hex(token));
+            ps.setInt(2, usuarioId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao criar sessão: " + e.getMessage(), e);
+        }
+        return hex(token);
+    }
+
+    /** Nome do usuário dono do token, ou null se a sessão não existe. */
+    public static synchronized String nomePorToken(String token) {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "SELECT u.nome FROM sessao s JOIN usuario u ON u.id = s.usuario_id "
+                        + "WHERE s.token = ?")) {
+            ps.setString(1, token);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao buscar sessão: " + e.getMessage(), e);
+        }
+    }
+
+    /** Id do usuário dono do token, ou null se a sessão não existe. */
+    public static synchronized Integer usuarioIdPorToken(String token) {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "SELECT usuario_id FROM sessao WHERE token = ?")) {
+            ps.setString(1, token);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Integer.valueOf(rs.getInt(1)) : null;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao buscar sessão: " + e.getMessage(), e);
+        }
+    }
+
+    public static synchronized void encerrarSessao(String token) {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "DELETE FROM sessao WHERE token = ?")) {
+            ps.setString(1, token);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao encerrar sessão: " + e.getMessage(), e);
+        }
+    }
+
+    // === Internos ===
+
+    /** [senha_hash, salt, id] do usuário, ou null se não existe. */
+    private static String[] buscarPorNome(String nome) throws SQLException {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "SELECT senha_hash, salt, id FROM usuario WHERE nome = ?")) {
+            ps.setString(1, nome);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new String[] { rs.getString(1), rs.getString(2), rs.getString(3) };
+            }
+        }
+    }
+
+    private static byte[] novoSalt() {
+        byte[] salt = new byte[TAM_SALT];
+        ALEATORIO.nextBytes(salt);
+        return salt;
+    }
+
+    private static byte[] gerarHash(String senha, byte[] salt) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(senha.toCharArray(), salt, ITERACOES_PBKDF2, TAM_HASH * 8);
+        try {
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec).getEncoded();
+        } finally {
+            spec.clearPassword();
+        }
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+
+    private static byte[] hexParaBytes(String hex) {
+        byte[] bytes = new byte[hex.length() / 2];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return bytes;
+    }
+}

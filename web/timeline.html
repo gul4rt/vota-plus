@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vota+ · Timeline</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="container nav-conteudo">
+      <a href="index.html" class="marca">Vota<span>+</span></a>
+      <div class="nav-links">
+        <a href="index.html">Início</a>
+        <a href="consulta.html">Consulta</a>
+        <a href="timeline.html" class="ativo">Timeline</a>
+      </div>
+      <div class="nav-conta" id="nav-conta">
+        <span id="nav-usuario" class="nav-usuario" hidden></span>
+        <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
+        <button id="botao-entrar" class="botao botao-primario">Entrar</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="secao">
+      <h1>Timeline</h1>
+      <p class="texto-suave">Os projetos mais recentes dos vereadores que você segue.</p>
+
+      <p id="status-timeline" class="status">Carregando...</p>
+
+      <div class="tabela-envoltorio">
+        <table id="tabela-timeline" hidden>
+          <thead>
+            <tr>
+              <th>Vereador</th>
+              <th>Tipo</th>
+              <th>Nº/Ano</th>
+              <th>Data</th>
+              <th>Ementa</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="corpo-timeline"></tbody>
+        </table>
+      </div>
+
+      <div class="timeline-mais">
+        <button id="botao-mais" class="botao botao-secundario" hidden>Carregar mais</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <div class="container">
+      <p>Os dados exibidos são fornecidos pelo
+        <a href="https://sapl.novafriburgo.rj.leg.br" target="_blank" rel="noopener">SAPL</a>
+        — Sistema de Apoio ao Processo Legislativo da Câmara Municipal de Nova Friburgo.</p>
+    </div>
+  </footer>
+
+  <!-- Modal de conta (mesmo da consulta.html) -->
+  <div id="fundo-modal" class="fundo-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+      <button id="botao-fechar-modal" class="fechar-modal" aria-label="Fechar">&times;</button>
+      <h2 id="modal-titulo">Sua conta</h2>
+      <p id="modal-status" class="status"></p>
+
+      <form id="form-entrar" class="form-conta">
+        <h3>Entrar</h3>
+        <input type="text" id="entrar-nome" placeholder="Nome de usuário" autocomplete="username">
+        <input type="password" id="entrar-senha" placeholder="Senha" autocomplete="current-password">
+        <button type="submit" class="botao botao-primario">Entrar</button>
+      </form>
+
+      <form id="form-registrar" class="form-conta">
+        <h3>Criar conta</h3>
+        <input type="text" id="registrar-nome" placeholder="Nome de usuário (3–40 caracteres)" autocomplete="username">
+        <input type="password" id="registrar-senha" placeholder="Senha (mínimo 6 caracteres)" autocomplete="new-password">
+        <button type="submit" class="botao botao-secundario">Criar conta</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

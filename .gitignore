@@ -1,3 +1,4 @@
 bin/
 CLAUDE.md
 .claude/
+votaplus.db*
