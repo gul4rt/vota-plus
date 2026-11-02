@@ -792,7 +792,7 @@ function criarAcoesProjeto(p, comIa) {
     }
     const botaoIa = document.createElement('button');
     botaoIa.className = 'botao-mini botao-mini-principal';
-    botaoIa.textContent = '✨ Perguntar à IA';
+    botaoIa.textContent = 'Perguntar à IA';
     botaoIa.addEventListener('click', (e) => {
       e.stopPropagation();
       for (const outro of document.querySelectorAll('.menu-ia-lista')) {
