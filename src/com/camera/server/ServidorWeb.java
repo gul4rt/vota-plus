@@ -68,6 +68,19 @@ public class ServidorWeb {
         servidor.setExecutor(Executors.newFixedThreadPool(4));
         servidor.start();
         System.out.println("Servidor rodando em http://localhost:" + PORTA);
+
+        // Aquece os caches do SAPL em background: a primeira consulta do dia
+        // não espera o download das matérias (~2 min na primeira vez)
+        Thread aquecimento = new Thread(() -> {
+            try {
+                app.saplClient.aquecerCache();
+                System.out.println("Cache do SAPL aquecido — consultas rápidas a partir de agora.");
+            } catch (SaplClient.SaplApiException e) {
+                System.out.println("Aviso: não foi possível aquecer o cache do SAPL: " + e.getMessage());
+            }
+        }, "aquecimento-sapl");
+        aquecimento.setDaemon(true);
+        aquecimento.start();
     }
 
     // === Rotas da API ===

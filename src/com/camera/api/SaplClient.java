@@ -52,6 +52,16 @@ public class SaplClient {
     private Map<Integer, Integer> cacheParlamentarParaAutor; // id parlamentar -> id autor
     private Map<Integer, TipoProjeto> cacheTiposProjeto;
 
+    /**
+     * Cache de matérias legislativas: a API não filtra por autor, então a
+     * consulta baixa TODAS as páginas (lento). Sem este cache, cada consulta
+     * e cada espelho refaziam o download inteiro. Vence após 30 min para os
+     * projetos novos da Câmara entrarem (ver CLAUDE.md, decisão 4).
+     */
+    private List<JsonObject> cacheMaterias;
+    private long cacheMateriasEm = 0; // momento do último carregamento (ms)
+    private static final long TTL_MATERIAS_MS = 30 * 60 * 1000L;
+
     public SaplClient() {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(TIMEOUT_SEGUNDOS))
@@ -80,8 +90,8 @@ public class SaplClient {
 
     /**
      * Busca os projetos de um vereador específico.
-     * Percorre as matérias legislativas da API (com limite de páginas)
-     * e filtra aquelas cujo autor corresponde ao vereador.
+     * Garante o cache de matérias (baixa uma vez, depois filtra localmente)
+     * e filtra as matérias cujo autor corresponde ao vereador.
      */
     public List<Projeto> buscarProjetosDoVereador(Vereador vereador) throws SaplApiException {
         if (vereador == null) {
@@ -102,10 +112,47 @@ public class SaplClient {
             return new ArrayList<>(); // vereador sem autor cadastrado = sem projetos
         }
 
+        garantirMaterias();
         List<Projeto> projetos = new ArrayList<>();
 
-        // Busca matérias página por página
-        for (int pagina = 1; pagina <= MAX_PAGINAS_MATERIAS; pagina++) {
+        // Filtra as matérias do cache (sem nova requisição)
+        for (JsonObject materia : cacheMaterias) {
+            JsonArray autores = materia.getAsJsonArray("autores");
+            if (autores == null) {
+                continue;
+            }
+            for (JsonElement autorElem : autores) {
+                if (autorElem.getAsInt() == autorId) {
+                    // Só mantém os tipos exibidos na consulta (SIGLAS_CONSULTA)
+                    int tipoId = materia.get("tipo").getAsInt();
+                    TipoProjeto tipo = cacheTiposProjeto.get(tipoId);
+                    if (tipo == null || !SIGLAS_CONSULTA.contains(tipo.getSigla())) {
+                        break;
+                    }
+                    Projeto projeto = converterParaProjeto(materia);
+                    if (projeto != null) {
+                        projetos.add(projeto);
+                    }
+                    break;
+                }
+            }
+        }
+
+        return projetos;
+    }
+
+    /**
+     * Garante que o cache de matérias existe e não venceu (TTL de 30 min).
+     * synchronized: sem isso, duas threads simultâneas baixam tudo em paralelo.
+     */
+    private synchronized void garantirMaterias() throws SaplApiException {
+        boolean venceu = System.currentTimeMillis() - cacheMateriasEm > TTL_MATERIAS_MS;
+        if (cacheMaterias != null && !venceu) {
+            return;
+        }
+        List<JsonObject> materias = new ArrayList<>();
+        int pagina = 1;
+        while (pagina <= MAX_PAGINAS_MATERIAS) {
             String url = BASE_URL + "/materia/materialegislativa/?page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
@@ -113,32 +160,35 @@ public class SaplClient {
             if (resultados == null || resultados.size() == 0) {
                 break; // não há mais páginas
             }
-
-            // Filtra matérias deste autor
             for (JsonElement elem : resultados) {
-                JsonObject materia = elem.getAsJsonObject();
-                JsonArray autores = materia.getAsJsonArray("autores");
-                if (autores != null) {
-                    for (JsonElement autorElem : autores) {
-                        if (autorElem.getAsInt() == autorId) {
-                            // Só mantém os tipos exibidos na consulta (SIGLAS_CONSULTA)
-                            int tipoId = materia.get("tipo").getAsInt();
-                            TipoProjeto tipo = cacheTiposProjeto.get(tipoId);
-                            if (tipo == null || !SIGLAS_CONSULTA.contains(tipo.getSigla())) {
-                                break;
-                            }
-                            Projeto projeto = converterParaProjeto(materia);
-                            if (projeto != null) {
-                                projetos.add(projeto);
-                            }
-                            break;
-                        }
-                    }
-                }
+                materias.add(elem.getAsJsonObject());
             }
-        }
 
-        return projetos;
+            JsonObject pagination = resposta.getAsJsonObject("pagination");
+            if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                break;
+            }
+            pagina++;
+        }
+        cacheMaterias = materias;
+        cacheMateriasEm = System.currentTimeMillis();
+    }
+
+    /**
+     * Carrega todos os caches de uma vez. Chamada em background no boot do
+     * servidor para a primeira consulta do dia não esperar o download.
+     */
+    public void aquecerCache() throws SaplApiException {
+        if (cacheParlamentares == null) {
+            carregarParlamentares();
+        }
+        if (cacheTiposProjeto == null) {
+            carregarTiposProjeto();
+        }
+        if (cacheParlamentarParaAutor == null) {
+            carregarAutores();
+        }
+        garantirMaterias();
     }
 
     /**
