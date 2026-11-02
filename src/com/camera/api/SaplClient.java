@@ -35,13 +35,11 @@ public class SaplClient {
     public static final String BASE_URL = "https://sapl.novafriburgo.rj.leg.br/api";
     private static final int TIMEOUT_SEGUNDOS = 30;
     /**
-     * Teto de páginas POR TIPO no download de matérias. Com o filtro ?tipo=,
-     * os 5 tipos consultados somam ~595 páginas — 500 por tipo cobre o
-     * histórico completo desta câmara (PLO é o maior, 438). Sem o filtro por
-     * tipo o antigo teto de 100 pegava só as ~1000 matérias mais novas de
-     * todos os tipos, truncando a timeline sem ninguém perceber.
+     * Teto de páginas da cadeia única de matérias. Com tipo__in + page_size=100
+     * (teto da API; valores maiores são reduzidos a 100), os 5 tipos somam 60
+     * páginas — 100 cobre até ~10 mil matérias com folga.
      */
-    private static final int MAX_PAGINAS_MATERIAS = 500; // limite para não travar
+    private static final int MAX_PAGINAS_MATERIAS = 100; // limite para não travar
 
     /**
      * Siglas de matéria exibidas na consulta. Para ampliar, basta
@@ -149,11 +147,12 @@ public class SaplClient {
 
     /**
      * Garante que o cache de matérias existe e não venceu (TTL de 30 min).
-     * Baixa página por página APENAS das matérias dos tipos consultados
-     * (SIGLAS_CONSULTA) — o filtro ?tipo=<id> funciona na API (testado em
-     * nov/2026; ?autor= é ignorado) e corta ~88% da carga (595 páginas vs
-     * 4.841 sem filtro). Os ids vêm do endpoint de tipos, nunca hardcoded.
-     * synchronized: sem isso, duas threads simultâneas baixam tudo em paralelo.
+     * Descobertas testadas na API (nov/2026) que fazem o download caber em
+     * ~60 requisições: `tipo__in=<ids>` filtra os tipos consultados numa
+     * cadeia única e `page_size=100` entrega 100 matérias por página.
+     * Os ids vêm do endpoint de tipos, nunca hardcoded. 404 além do fim é
+     * tratado como encerramento (variação transitória da API). synchronized:
+     * sem isso, duas threads simultâneas baixam tudo em paralelo.
      */
     private synchronized void garantirMaterias() throws SaplApiException {
         boolean venceu = System.currentTimeMillis() - cacheMateriasEm > TTL_MATERIAS_MS;
@@ -170,41 +169,49 @@ public class SaplClient {
                 tiposConsultados.add(tipo.getId());
             }
         }
+        if (tiposConsultados.isEmpty()) {
+            cacheMaterias = new ArrayList<>();
+            cacheMateriasEm = System.currentTimeMillis();
+            return;
+        }
+        StringBuilder ids = new StringBuilder();
+        for (int i = 0; i < tiposConsultados.size(); i++) {
+            if (i > 0) ids.append(',');
+            ids.append(tiposConsultados.get(i));
+        }
 
         List<JsonObject> materias = new ArrayList<>();
-        for (int tipoId : tiposConsultados) {
-            int pagina = 1;
-            while (pagina <= MAX_PAGINAS_MATERIAS) {
-                String url = BASE_URL + "/materia/materialegislativa/?tipo=" + tipoId
-                        + "&page=" + pagina;
-                JsonObject resposta;
-                try {
-                    resposta = fazerRequisicao(url);
-                } catch (SaplApiException e) {
-                    // 404 numa página além do fim é variação transitória da API
-                    // (a paginação às vezes sinaliza o fim com 404): encerra o
-                    // tipo e segue; outros erros abortam (a próxima consulta
-                    // refaz o cache que falhou)
-                    if (e.getMessage() != null && e.getMessage().contains("404")) {
-                        break;
-                    }
-                    throw e;
-                }
-                JsonArray resultados = resposta.getAsJsonArray("results");
-
-                if (resultados == null || resultados.size() == 0) {
-                    break; // não há mais páginas deste tipo
-                }
-                for (JsonElement elem : resultados) {
-                    materias.add(elem.getAsJsonObject());
-                }
-
-                JsonObject pagination = resposta.getAsJsonObject("pagination");
-                if (pagination == null || pagination.get("next_page").isJsonNull()) {
+        int pagina = 1;
+        while (pagina <= MAX_PAGINAS_MATERIAS) {
+            String url = BASE_URL + "/materia/materialegislativa/?tipo__in=" + ids
+                    + "&page_size=100&page=" + pagina;
+            JsonObject resposta;
+            try {
+                resposta = fazerRequisicao(url);
+            } catch (SaplApiException e) {
+                // 404 numa página além do fim é variação transitória da API
+                // (a paginação às vezes sinaliza o fim com 404): encerra a
+                // carga; outros erros abortam (a próxima consulta refaz o
+                // cache que falhou)
+                if (e.getMessage() != null && e.getMessage().contains("404")) {
                     break;
                 }
-                pagina++;
+                throw e;
             }
+            JsonArray resultados = resposta.getAsJsonArray("results");
+
+            if (resultados == null || resultados.size() == 0) {
+                break; // não há mais páginas
+            }
+            for (JsonElement elem : resultados) {
+                materias.add(elem.getAsJsonObject());
+            }
+
+            JsonObject pagination = resposta.getAsJsonObject("pagination");
+            if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                break;
+            }
+            pagina++;
         }
         cacheMaterias = materias;
         cacheMateriasEm = System.currentTimeMillis();
@@ -370,7 +377,7 @@ public class SaplClient {
         cacheParlamentaresJson = new HashMap<>();
         int pagina = 1;
         while (true) {
-            String url = BASE_URL + "/parlamentares/parlamentar/?page=" + pagina;
+            String url = BASE_URL + "/parlamentares/parlamentar/?page_size=100&page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
 
@@ -410,7 +417,7 @@ public class SaplClient {
         cacheParlamentarParaAutor = new HashMap<>();
         int pagina = 1;
         while (true) {
-            String url = BASE_URL + "/base/autor/?page=" + pagina;
+            String url = BASE_URL + "/base/autor/?page_size=100&page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
 
@@ -445,7 +452,7 @@ public class SaplClient {
         cacheTiposProjeto = new HashMap<>();
         int pagina = 1;
         while (true) {
-            String url = BASE_URL + "/materia/tipomaterialegislativa/?page=" + pagina;
+            String url = BASE_URL + "/materia/tipomaterialegislativa/?page_size=100&page=" + pagina;
             JsonObject resposta = fazerRequisicao(url);
             JsonArray resultados = resposta.getAsJsonArray("results");
 
