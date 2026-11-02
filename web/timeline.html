@@ -4,6 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vota+ · Timeline</title>
+  <script>
+    /* aplica o tema antes do render para não haver flash */
+    (function () {
+      try {
+        var salvo = localStorage.getItem('votaplus-tema');
+        document.documentElement.dataset.theme =
+          salvo || (matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'claro';
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,45 +27,57 @@
       <a href="index.html" class="marca">Vota<span>+</span></a>
       <div class="nav-links">
         <a href="index.html">Início</a>
-        <a href="consulta.html">Consulta</a>
+        <a href="consulta.html">Vereadores</a>
         <a href="timeline.html" class="ativo">Timeline</a>
+        <a href="sobre.html">Sobre</a>
       </div>
-      <div class="nav-conta" id="nav-conta">
-        <span id="nav-usuario" class="nav-usuario" hidden></span>
-        <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
-        <button id="botao-entrar" class="botao botao-primario">Entrar</button>
+      <div class="nav-direita">
+        <div class="nav-conta" id="nav-conta">
+          <span id="nav-usuario" class="nav-usuario" hidden></span>
+          <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
+          <button id="botao-entrar" class="botao botao-primario">Entrar</button>
+        </div>
+        <button id="botao-tema" class="botao-tema" aria-label="Alternar tema claro/escuro">◐</button>
       </div>
     </div>
   </nav>
 
   <main class="container">
     <section class="secao">
-      <h1>Timeline</h1>
-      <p class="texto-suave">Os projetos mais recentes dos vereadores que você segue.</p>
-
-      <p id="status-timeline" class="status">Carregando...</p>
-
-      <div class="tabela-envoltorio">
-        <table id="tabela-timeline" hidden>
-          <thead>
-            <tr>
-              <th>Vereador</th>
-              <th>Tipo</th>
-              <th>Nº/Ano</th>
-              <th>Data</th>
-              <th>Ementa</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody id="corpo-timeline"></tbody>
-        </table>
+      <div class="feed-cabecalho">
+        <h1>Timeline</h1>
+        <span class="feed-ordem">Mais recentes primeiro</span>
       </div>
 
-      <div class="timeline-mais">
-        <button id="botao-mais" class="botao botao-secundario" hidden>Carregar mais</button>
+      <div class="layout-feed">
+        <!-- Coluna lateral: quem eu sigo (acima do feed no mobile, recolhível) -->
+        <aside class="seguindo" id="seguindo-caixa">
+          <button id="seguindo-toggle" class="botao botao-secundario seguindo-toggle">
+            Seguindo <span aria-hidden="true">▾</span>
+          </button>
+          <h2 class="seguindo-titulo">Seguindo</h2>
+          <div id="seguindo-lista" class="seguindo-lista"></div>
+        </aside>
+
+        <!-- Feed editorial -->
+        <div>
+          <p id="status-timeline" class="status">Carregando...</p>
+          <div id="skeleton-feed" hidden>
+            <div class="skeleton skeleton-evento"></div>
+            <div class="skeleton skeleton-evento" style="margin-top:14px"></div>
+            <div class="skeleton skeleton-evento" style="margin-top:14px"></div>
+          </div>
+          <div id="feed"></div>
+          <div id="erro-timeline"></div>
+          <div class="timeline-mais">
+            <button id="botao-mais" class="botao botao-secundario" hidden>Carregar mais</button>
+          </div>
+        </div>
       </div>
     </section>
   </main>
+
+  <button id="voltar-topo" class="voltar-topo" aria-label="Voltar ao topo" hidden>↑</button>
 
   <footer class="rodape">
     <div class="container">
@@ -63,7 +87,9 @@
     </div>
   </footer>
 
-  <!-- Modal de conta (mesmo da consulta.html) -->
+  <div id="toast" class="toast" role="status"></div>
+
+  <!-- Modal de conta (mesmo da consulta) -->
   <div id="fundo-modal" class="fundo-modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
       <button id="botao-fechar-modal" class="fechar-modal" aria-label="Fechar">&times;</button>

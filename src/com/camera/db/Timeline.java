@@ -15,7 +15,8 @@ public class Timeline {
 
     /** Uma linha do feed, já com o nome do autor (do espelho do vereador). */
     public record Item(int idSapl, String tipoSigla, int numero, int ano,
-                       String data, String ementa, boolean emTramitacao, String autor) {
+                       String data, String ementa, boolean emTramitacao,
+                       int autorId, String autor, String autorFoto) {
     }
 
     public static final int TAMANHO_PAGINA = 20;
@@ -23,23 +24,32 @@ public class Timeline {
     /**
      * Página N (a partir de 1) dos projetos dos vereadores seguidos, na ordem
      * definida no projeto: data DESC (NULL por último), ano DESC, numero DESC.
+     * autorFiltro (id do parlamentar) restringe o feed a um vereador seguido.
      * Busca TAMANHO_PAGINA + 1 para o front saber se há "carregar mais".
      */
-    public static synchronized List<Item> projetosDosSeguidos(int usuarioId, int pagina) {
-        String sql = """
+    public static synchronized List<Item> projetosDosSeguidos(int usuarioId, int pagina,
+                                                              Integer autorFiltro) {
+        StringBuilder sql = new StringBuilder("""
                 SELECT p.id_sapl, p.tipo_sigla, p.numero, p.ano, p.data, p.ementa,
-                       p.em_tramitacao, v.nome
+                       p.em_tramitacao, p.autor_id, v.nome, v.foto
                 FROM projeto_local p
                 JOIN seguimento s ON s.vereador_sapl_id = p.autor_id
                 LEFT JOIN vereador_local v ON v.id_sapl = p.autor_id
                 WHERE s.usuario_id = ?
-                ORDER BY p.data DESC NULLS LAST, p.ano DESC, p.numero DESC
-                LIMIT ? OFFSET ?
-                """;
-        try (PreparedStatement ps = Banco.conexao().prepareStatement(sql)) {
-            ps.setInt(1, usuarioId);
-            ps.setInt(2, TAMANHO_PAGINA + 1);
-            ps.setInt(3, (pagina - 1) * TAMANHO_PAGINA);
+                """);
+        if (autorFiltro != null) {
+            sql.append("AND p.autor_id = ?\n");
+        }
+        sql.append("ORDER BY p.data DESC NULLS LAST, p.ano DESC, p.numero DESC\n")
+           .append("LIMIT ? OFFSET ?");
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(sql.toString())) {
+            int i = 1;
+            ps.setInt(i++, usuarioId);
+            if (autorFiltro != null) {
+                ps.setInt(i++, autorFiltro);
+            }
+            ps.setInt(i++, TAMANHO_PAGINA + 1);
+            ps.setInt(i++, (pagina - 1) * TAMANHO_PAGINA);
             try (ResultSet rs = ps.executeQuery()) {
                 List<Item> itens = new ArrayList<>();
                 while (rs.next()) {
@@ -51,7 +61,9 @@ public class Timeline {
                             rs.getString(5),
                             rs.getString(6),
                             rs.getInt(7) == 1,
-                            rs.getString(8)));
+                            rs.getInt(8),
+                            rs.getString(9),
+                            rs.getString(10)));
                 }
                 return itens;
             }

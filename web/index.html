@@ -4,6 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vota+ · Transparência Legislativa</title>
+  <script>
+    /* aplica o tema antes do render para não haver flash */
+    (function () {
+      try {
+        var salvo = localStorage.getItem('votaplus-tema');
+        document.documentElement.dataset.theme =
+          salvo || (matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'claro';
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,8 +27,12 @@
       <a href="index.html" class="marca">Vota<span>+</span></a>
       <div class="nav-links">
         <a href="index.html" class="ativo">Início</a>
-        <a href="consulta.html">Consulta</a>
+        <a href="consulta.html">Vereadores</a>
         <a href="timeline.html">Timeline</a>
+        <a href="sobre.html">Sobre</a>
+      </div>
+      <div class="nav-direita">
+        <button id="botao-tema" class="botao-tema" aria-label="Alternar tema claro/escuro">◐</button>
       </div>
     </div>
   </nav>
@@ -59,5 +75,8 @@
         — Sistema de Apoio ao Processo Legislativo da Câmara Municipal de Nova Friburgo.</p>
     </div>
   </footer>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
 </body>
 </html>

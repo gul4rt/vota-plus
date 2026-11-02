@@ -428,8 +428,19 @@ public class ServidorWeb {
         if (pagina < 1) {
             pagina = 1;
         }
-        List<com.camera.db.Timeline.Item> itens =
-                com.camera.db.Timeline.projetosDosSeguidos(usuarioId, pagina);
+        // Filtro opcional por vereador seguido (?autor=<id do parlamentar>)
+        Integer autorFiltro = null;
+        String autorParam = parametros(troca).getOrDefault("autor", "").trim();
+        if (!autorParam.isEmpty()) {
+            try {
+                autorFiltro = Integer.valueOf(autorParam);
+            } catch (NumberFormatException e) {
+                responderErro(troca, 400, "O parâmetro autor deve ser numérico");
+                return;
+            }
+        }
+        List<com.camera.db.Timeline.Item> itens = com.camera.db.Timeline
+                .projetosDosSeguidos(usuarioId, pagina, autorFiltro);
 
         // O último item, quando presente, indica que existe página seguinte
         boolean temMais = itens.size() > com.camera.db.Timeline.TAMANHO_PAGINA;
@@ -440,13 +451,16 @@ public class ServidorWeb {
         JsonArray array = new JsonArray();
         for (com.camera.db.Timeline.Item item : itens) {
             JsonObject obj = new JsonObject();
+            obj.addProperty("idSapl", item.idSapl());
             obj.addProperty("tipo", item.tipoSigla());
             obj.addProperty("numero", item.numero());
             obj.addProperty("ano", item.ano());
             obj.addProperty("data", item.data() != null ? item.data() : "");
             obj.addProperty("ementa", item.ementa() != null ? item.ementa() : "");
             obj.addProperty("emTramitacao", item.emTramitacao());
+            obj.addProperty("autorId", item.autorId());
             obj.addProperty("autor", item.autor() != null ? item.autor() : "");
+            obj.addProperty("autorFoto", item.autorFoto() != null ? item.autorFoto() : "");
             array.add(obj);
         }
         JsonObject resposta = new JsonObject();

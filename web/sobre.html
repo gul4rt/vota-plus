@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vota+ · Sobre</title>
+  <script>
+    /* aplica o tema antes do render para não haver flash */
+    (function () {
+      try {
+        var salvo = localStorage.getItem('votaplus-tema');
+        document.documentElement.dataset.theme =
+          salvo || (matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'claro';
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="container nav-conteudo">
+      <a href="index.html" class="marca">Vota<span>+</span></a>
+      <div class="nav-links">
+        <a href="index.html">Início</a>
+        <a href="consulta.html">Vereadores</a>
+        <a href="timeline.html">Timeline</a>
+        <a href="sobre.html" class="ativo">Sobre</a>
+      </div>
+      <div class="nav-direita">
+        <button id="botao-tema" class="botao-tema" aria-label="Alternar tema claro/escuro">◐</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="secao">
+      <h1>Sobre o Vota+</h1>
+
+      <div class="cartao" style="margin-top:18px">
+        <h2>O que é</h2>
+        <p>O Vota+ é um projeto de faculdade que facilita o acompanhamento da atuação dos
+          vereadores da Câmara Municipal de Nova Friburgo. Ele consulta os projetos
+          legislativos (PLO, PLC, PDL, PRL e PEMLO) apresentados por cada parlamentar e
+          permite criar uma conta para <strong>seguir</strong> vereadores e receber uma
+          <strong>timeline</strong> com os projetos mais recentes deles.</p>
+
+        <h2>De onde vêm os dados</h2>
+        <p>Todos os dados exibidos vêm do
+          <a href="https://sapl.novafriburgo.rj.leg.br" target="_blank" rel="noopener">SAPL</a>
+          — Sistema de Apoio ao Processo Legislativo da Câmara, uma plataforma pública do
+          programa Interlegis do Senado Federal. O site consulta a API pública do SAPL em
+          tempo real; os projetos dos vereadores que você segue ficam em um espelho local
+          para a timeline abrir instantaneamente.</p>
+
+        <h2>Como funciona</h2>
+        <ul>
+          <li><strong>Consulta:</strong> busque o vereador pelo nome e veja todos os projetos apresentados, com filtros por período e tipo.</li>
+          <li><strong>Conta:</strong> crie um usuário e senha para seguir vereadores (a senha é guardada com hash PBKDF2 — nós nunca a vemos em texto puro).</li>
+          <li><strong>Timeline:</strong> os projetos dos vereadores seguidos, do mais recente para o mais antigo.</li>
+          <li><strong>Perguntar à IA:</strong> em cada projeto da timeline, um link abre seu assistente de IA preferido com um pedido de explicação em linguagem simples.</li>
+        </ul>
+
+        <h2>Tecnologia</h2>
+        <p>Java puro (sem frameworks) com <code>com.sun.net.httpserver</code> e Gson no
+          servidor; HTML, CSS e JavaScript puros no navegador; SQLite como banco de dados.
+          Simples de propósito — o objetivo é o código ser legível.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <div class="container">
+      <p>Os dados exibidos são fornecidos pelo
+        <a href="https://sapl.novafriburgo.rj.leg.br" target="_blank" rel="noopener">SAPL</a>
+        — Sistema de Apoio ao Processo Legislativo da Câmara Municipal de Nova Friburgo.</p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>

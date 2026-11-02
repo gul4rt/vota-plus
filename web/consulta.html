@@ -3,7 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vota+ · Consulta de Projetos</title>
+  <title>Vota+ · Vereadores</title>
+  <script>
+    /* aplica o tema antes do render para não haver flash */
+    (function () {
+      try {
+        var salvo = localStorage.getItem('votaplus-tema');
+        document.documentElement.dataset.theme =
+          salvo || (matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'claro';
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,27 +27,32 @@
       <a href="index.html" class="marca">Vota<span>+</span></a>
       <div class="nav-links">
         <a href="index.html">Início</a>
-        <a href="consulta.html" class="ativo">Consulta</a>
+        <a href="consulta.html" class="ativo">Vereadores</a>
         <a href="timeline.html">Timeline</a>
+        <a href="sobre.html">Sobre</a>
       </div>
-      <div class="nav-conta" id="nav-conta">
-        <span id="nav-usuario" class="nav-usuario" hidden></span>
-        <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
-        <button id="botao-entrar" class="botao botao-primario">Entrar</button>
+      <div class="nav-direita">
+        <div class="nav-conta" id="nav-conta">
+          <span id="nav-usuario" class="nav-usuario" hidden></span>
+          <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
+          <button id="botao-entrar" class="botao botao-primario">Entrar</button>
+        </div>
+        <button id="botao-tema" class="botao-tema" aria-label="Alternar tema claro/escuro">◐</button>
       </div>
     </div>
   </nav>
 
   <main class="container">
-    <section class="secao">
-      <h1>Consulta de projetos por vereador</h1>
+    <!-- Estado 1: busca -->
+    <section id="estado-busca" class="secao">
+      <h1>Vereadores</h1>
 
       <div class="cartao cartao-ajuda">
         <h2>Como pesquisar</h2>
         <ol>
           <li>Digite o nome (ou parte do nome) do vereador e clique em <strong>Buscar</strong>.</li>
           <li>Se aparecer mais de um resultado, clique no vereador correto na lista.</li>
-          <li>Veja o cartão do vereador e a tabela com os projetos apresentados.</li>
+          <li>Veja a atuação do vereador e a timeline dos projetos apresentados.</li>
         </ol>
       </div>
 
@@ -47,44 +64,64 @@
       <p id="status" class="status">Digite o nome de um vereador e clique em Buscar.</p>
       <div id="carregando" class="carregando" hidden><span class="spinner"></span></div>
       <div id="lista-vereadores" class="lista-vereadores"></div>
+    </section>
 
-      <article id="cartao-vereador" class="cartao cartao-vereador" hidden>
-        <div class="vereador-topo">
-          <img id="vereador-foto" class="vereador-foto" alt="Foto do vereador" hidden>
-          <div>
-            <h2 id="vereador-nome"></h2>
-            <p id="vereador-nome-completo" class="texto-suave"></p>
-            <div id="vereador-tags" class="tags"></div>
-          </div>
-          <button id="botao-seguir" class="botao botao-primario" hidden></button>
+    <!-- Estado 2: detalhe do vereador -->
+    <section id="estado-detalhe" class="secao" hidden>
+      <button id="botao-voltar" class="botao-voltar">← Escolher vereador</button>
+
+      <div class="vereador-cabecalho">
+        <span id="avatar-placeholder" class="avatar-placeholder" hidden></span>
+        <img id="vereador-foto" class="avatar" alt="Foto do vereador" hidden>
+        <div class="vereador-identidade">
+          <h1 id="vereador-nome"></h1>
+          <p id="vereador-meta" class="linha-meta"></p>
         </div>
-        <dl id="vereador-dados" class="vereador-dados"></dl>
-        <details id="vereador-biografia-detalhes" hidden>
-          <summary>Biografia</summary>
-          <p id="vereador-biografia"></p>
-        </details>
-      </article>
-
-      <div class="tabela-envoltorio">
-        <table id="tabela-projetos" hidden>
-          <thead>
-            <tr>
-              <th>Tipo</th>
-              <th>Nº/Ano</th>
-              <th>Data</th>
-              <th>Ementa</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody id="corpo-tabela"></tbody>
-        </table>
+        <div class="vereador-acoes">
+          <button id="botao-seguir" class="botao botao-primario" hidden></button>
+          <div class="filtros">
+            <div class="campo-seletor">
+              <label for="filtro-ano">Período</label>
+              <select id="filtro-ano">
+                <option value="">Todos</option>
+              </select>
+            </div>
+            <div class="campo-seletor">
+              <label for="filtro-tipo">Tipo de projeto</label>
+              <select id="filtro-tipo">
+                <option value="">Todos</option>
+              </select>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <dl id="vereador-info" class="vereador-info"></dl>
+      <details id="biografia-caixa" class="biografia-caixa" hidden>
+        <summary>Biografia</summary>
+        <p id="vereador-biografia"></p>
+      </details>
+
+      <h2>Timeline da atuação</h2>
+      <p class="feed-ordem">Mais recentes primeiro</p>
+
+      <div id="skeleton-projetos" hidden>
+        <div class="linha-tempo">
+          <div class="skeleton skeleton-evento"></div>
+          <div class="skeleton skeleton-evento"></div>
+          <div class="skeleton skeleton-evento"></div>
+        </div>
+      </div>
+      <div id="lista-projetos" class="linha-tempo"></div>
+      <div id="erro-projetos"></div>
+
+      <p id="nota-fonte" class="nota-fonte"></p>
     </section>
 
     <section class="secao">
       <h2>Tipos de matéria</h2>
       <p class="texto-suave">A consulta reúne projetos destes cinco tipos:</p>
-      <div class="grade grade-tipos">
+      <div class="grade grade-3">
         <div class="cartao cartao-tipo">
           <span class="sigla">PLO</span>
           <h3>Projeto de Lei Ordinária</h3>
@@ -121,6 +158,8 @@
         — Sistema de Apoio ao Processo Legislativo da Câmara Municipal de Nova Friburgo.</p>
     </div>
   </footer>
+
+  <div id="toast" class="toast" role="status"></div>
 
   <!-- Modal de conta (entrar / criar conta) -->
   <div id="fundo-modal" class="fundo-modal" hidden>
