@@ -1,12 +1,9 @@
 package com.camera.model;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-
 /**
- * Representa um vereador com seus dados básicos e lista de projetos apresentados.
- * A lista de projetos é carregada sob demanda pelo SaplClient.
+ * Representa um vereador com seus dados básicos. Os campos marcados como
+ * "sob demanda" são preenchidos por SaplClient.preencherDetalhes(); os
+ * projetos são devolvidos à parte, por buscarProjetosDoVereador().
  */
 public class Vereador {
 
@@ -15,7 +12,6 @@ public class Vereador {
     private final String nomeCompleto;
     private String partido; // preenchido sob demanda por SaplClient.preencherDetalhes()
     private final boolean ativo;
-    private final List<Projeto> projetos;
 
     // Dados extras preenchidos sob demanda por SaplClient.preencherDetalhes()
     private String foto;
@@ -36,7 +32,6 @@ public class Vereador {
         this.nomeCompleto = nomeCompleto != null ? nomeCompleto : nome;
         this.partido = partido;
         this.ativo = ativo;
-        this.projetos = new ArrayList<>();
     }
 
     public int getId() { return id; }
@@ -57,19 +52,6 @@ public class Vereador {
     public void setBiografia(String biografia) { this.biografia = biografia; }
     public void setMandato(String mandato) { this.mandato = mandato; }
     public void setPartido(String partido) { this.partido = partido; }
-
-    public List<Projeto> getProjetos() {
-        return Collections.unmodifiableList(projetos);
-    }
-
-    public void adicionarProjeto(Projeto projeto) {
-        if (projeto == null) {
-            throw new IllegalArgumentException("Projeto não pode ser nulo");
-        }
-        if (!projetos.contains(projeto)) {
-            projetos.add(projeto);
-        }
-    }
 
     @Override
     public String toString() {

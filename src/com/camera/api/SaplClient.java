@@ -34,7 +34,14 @@ public class SaplClient {
     /** Público para o db/ casar a casa legislativa pela URL (ver Seguidos.casaAtualId). */
     public static final String BASE_URL = "https://sapl.novafriburgo.rj.leg.br/api";
     private static final int TIMEOUT_SEGUNDOS = 30;
-    private static final int MAX_PAGINAS_MATERIAS = 100; // limite para não travar
+    /**
+     * Teto de páginas POR TIPO no download de matérias. Com o filtro ?tipo=,
+     * os 5 tipos consultados somam ~595 páginas — 500 por tipo cobre o
+     * histórico completo desta câmara (PLO é o maior, 438). Sem o filtro por
+     * tipo o antigo teto de 100 pegava só as ~1000 matérias mais novas de
+     * todos os tipos, truncando a timeline sem ninguém perceber.
+     */
+    private static final int MAX_PAGINAS_MATERIAS = 500; // limite para não travar
 
     /**
      * Siglas de matéria exibidas na consulta. Para ampliar, basta
@@ -123,10 +130,9 @@ public class SaplClient {
             }
             for (JsonElement autorElem : autores) {
                 if (autorElem.getAsInt() == autorId) {
-                    // Só mantém os tipos exibidos na consulta (SIGLAS_CONSULTA)
-                    int tipoId = materia.get("tipo").getAsInt();
-                    TipoProjeto tipo = cacheTiposProjeto.get(tipoId);
-                    if (tipo == null || !SIGLAS_CONSULTA.contains(tipo.getSigla())) {
+                    // o cache só contém tipos de SIGLAS_CONSULTA (filtro do download)
+                    TipoProjeto tipo = cacheTiposProjeto.get(materia.get("tipo").getAsInt());
+                    if (tipo == null) {
                         break;
                     }
                     Projeto projeto = converterParaProjeto(materia);
@@ -143,6 +149,10 @@ public class SaplClient {
 
     /**
      * Garante que o cache de matérias existe e não venceu (TTL de 30 min).
+     * Baixa página por página APENAS das matérias dos tipos consultados
+     * (SIGLAS_CONSULTA) — o filtro ?tipo=<id> funciona na API (testado em
+     * nov/2026; ?autor= é ignorado) e corta ~88% da carga (595 páginas vs
+     * 4.841 sem filtro). Os ids vêm do endpoint de tipos, nunca hardcoded.
      * synchronized: sem isso, duas threads simultâneas baixam tudo em paralelo.
      */
     private synchronized void garantirMaterias() throws SaplApiException {
@@ -150,28 +160,56 @@ public class SaplClient {
         if (cacheMaterias != null && !venceu) {
             return;
         }
+        if (cacheTiposProjeto == null) {
+            carregarTiposProjeto();
+        }
+        // ids dos tipos consultados nesta instalação do SAPL
+        List<Integer> tiposConsultados = new ArrayList<>();
+        for (TipoProjeto tipo : cacheTiposProjeto.values()) {
+            if (SIGLAS_CONSULTA.contains(tipo.getSigla())) {
+                tiposConsultados.add(tipo.getId());
+            }
+        }
+
         List<JsonObject> materias = new ArrayList<>();
-        int pagina = 1;
-        while (pagina <= MAX_PAGINAS_MATERIAS) {
-            String url = BASE_URL + "/materia/materialegislativa/?page=" + pagina;
-            JsonObject resposta = fazerRequisicao(url);
-            JsonArray resultados = resposta.getAsJsonArray("results");
+        for (int tipoId : tiposConsultados) {
+            int pagina = 1;
+            while (pagina <= MAX_PAGINAS_MATERIAS) {
+                String url = BASE_URL + "/materia/materialegislativa/?tipo=" + tipoId
+                        + "&page=" + pagina;
+                JsonObject resposta;
+                try {
+                    resposta = fazerRequisicao(url);
+                } catch (SaplApiException e) {
+                    // 404 numa página além do fim é variação transitória da API
+                    // (a paginação às vezes sinaliza o fim com 404): encerra o
+                    // tipo e segue; outros erros abortam (a próxima consulta
+                    // refaz o cache que falhou)
+                    if (e.getMessage() != null && e.getMessage().contains("404")) {
+                        break;
+                    }
+                    throw e;
+                }
+                JsonArray resultados = resposta.getAsJsonArray("results");
 
-            if (resultados == null || resultados.size() == 0) {
-                break; // não há mais páginas
-            }
-            for (JsonElement elem : resultados) {
-                materias.add(elem.getAsJsonObject());
-            }
+                if (resultados == null || resultados.size() == 0) {
+                    break; // não há mais páginas deste tipo
+                }
+                for (JsonElement elem : resultados) {
+                    materias.add(elem.getAsJsonObject());
+                }
 
-            JsonObject pagination = resposta.getAsJsonObject("pagination");
-            if (pagination == null || pagination.get("next_page").isJsonNull()) {
-                break;
+                JsonObject pagination = resposta.getAsJsonObject("pagination");
+                if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                    break;
+                }
+                pagina++;
             }
-            pagina++;
         }
         cacheMaterias = materias;
         cacheMateriasEm = System.currentTimeMillis();
+        System.out.println("Cache de matérias carregado: " + materias.size()
+                + " matérias em " + tiposConsultados.size() + " tipos consultados");
     }
 
     /**

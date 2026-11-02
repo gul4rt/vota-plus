@@ -1,7 +1,6 @@
 package com.camera.model;
 
 import java.time.LocalDate;
-import java.util.Objects;
 
 /**
  * Classe abstrata que representa qualquer evento de atuação parlamentar
@@ -31,17 +30,4 @@ public abstract class EventoAtuacao {
     public LocalDate getData() { return data; }
     public String getTitulo() { return titulo; }
     public String getDescricao() { return descricao; }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        EventoAtuacao that = (EventoAtuacao) o;
-        return id == that.id;
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(id);
-    }
 }

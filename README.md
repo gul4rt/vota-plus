@@ -42,7 +42,7 @@ servidor encontra as páginas `web/` e cria o banco SQLite `votaplus.db`).
 
 ## Como usar
 
-1. No menu, vá em **Consulta**.
+1. No menu, vá em **Vereadores**.
 2. Digite o nome (ou parte do nome) do vereador e clique em **Buscar**.
 3. Se houver mais de um resultado, clique no correto na lista.
 4. Veja o cartão do vereador e a tabela com os projetos apresentados.

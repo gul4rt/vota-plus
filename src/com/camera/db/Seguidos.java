@@ -56,19 +56,6 @@ public class Seguidos {
         }
     }
 
-    public static synchronized boolean estaSeguindo(int usuarioId, int vereadorSaplId) {
-        try (PreparedStatement ps = Banco.conexao().prepareStatement(
-                "SELECT 1 FROM seguimento WHERE usuario_id = ? AND vereador_sapl_id = ?")) {
-            ps.setInt(1, usuarioId);
-            ps.setInt(2, vereadorSaplId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Falha ao verificar seguimento: " + e.getMessage(), e);
-        }
-    }
-
     public static synchronized List<Seguido> listarSeguidos(int usuarioId) {
         String sql = "SELECT s.vereador_sapl_id, v.nome, v.foto, v.partido, s.criado_em "
                 + "FROM seguimento s LEFT JOIN vereador_local v ON v.id_sapl = s.vereador_sapl_id "
