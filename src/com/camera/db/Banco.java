@@ -230,41 +230,52 @@ public class Banco {
      * sistema funcionando. A casa padrão é sempre marcada.
      */
     private static void marcarCasasAtivas() {
-        try (Statement st = conexao.createStatement()) {
-            st.executeUpdate("UPDATE casa_legislativa SET ativa = 0");
-            // a casa padrão nunca fica de fora do menu
-            try (var ps = conexao.prepareStatement(
-                    "UPDATE casa_legislativa SET ativa = 1 "
-                            + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
-                            + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
-                String padrao = Casas.URL_CASA_PADRAO
-                        .replace("https://", "").replace("http://", "");
-                ps.setString(1, padrao);
-                ps.setString(2, padrao);
-                ps.executeUpdate();
-            }
-            if (!Files.isRegularFile(CSV_CASAS_ATIVAS)) {
-                System.out.println("Aviso: " + CSV_CASAS_ATIVAS
-                        + " não encontrado; menu de casas só terá a casa padrão");
-                return;
-            }
-            int ativas = 0;
-            try (var ps = conexao.prepareStatement(
-                    "UPDATE casa_legislativa SET ativa = 1 "
-                            + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
-                            + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
-                for (String linha : Files.readAllLines(CSV_CASAS_ATIVAS, StandardCharsets.UTF_8)) {
-                    String url = linha.trim();
-                    if (url.isEmpty()) {
-                        continue;
-                    }
-                    String limpa = url.replace("https://", "").replace("http://", "");
-                    ps.setString(1, limpa);
-                    ps.setString(2, limpa);
-                    ativas += ps.executeUpdate();
+        try {
+            // transação única: 978 UPDATEs individuais = 978 fsyncs, e o boot
+            // do container chegou a demorar tens de segundos por isso
+            conexao.setAutoCommit(false);
+            try (Statement st = conexao.createStatement()) {
+                st.executeUpdate("UPDATE casa_legislativa SET ativa = 0");
+                // a casa padrão nunca fica de fora do menu
+                try (var ps = conexao.prepareStatement(
+                        "UPDATE casa_legislativa SET ativa = 1 "
+                                + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
+                                + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
+                    String padrao = Casas.URL_CASA_PADRAO
+                            .replace("https://", "").replace("http://", "");
+                    ps.setString(1, padrao);
+                    ps.setString(2, padrao);
+                    ps.executeUpdate();
                 }
+                int ativas = 0;
+                if (Files.isRegularFile(CSV_CASAS_ATIVAS)) {
+                    try (var ps = conexao.prepareStatement(
+                            "UPDATE casa_legislativa SET ativa = 1 "
+                                    + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
+                                    + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
+                        for (String linha : Files.readAllLines(CSV_CASAS_ATIVAS, StandardCharsets.UTF_8)) {
+                            String url = linha.trim();
+                            if (url.isEmpty()) {
+                                continue;
+                            }
+                            String limpa = url.replace("https://", "").replace("http://", "");
+                            ps.setString(1, limpa);
+                            ps.setString(2, limpa);
+                            ativas += ps.executeUpdate();
+                        }
+                    }
+                } else {
+                    System.out.println("Aviso: " + CSV_CASAS_ATIVAS
+                            + " não encontrado; menu de casas só terá a casa padrão");
+                }
+                conexao.commit();
+                System.out.println("Casas com SAPL confirmado marcadas como ativas: " + ativas);
+            } catch (SQLException e) {
+                conexao.rollback();
+                throw e;
+            } finally {
+                conexao.setAutoCommit(true);
             }
-            System.out.println("Casas com SAPL confirmado marcadas como ativas: " + ativas);
         } catch (SQLException | IOException e) {
             throw new IllegalStateException("Falha ao marcar casas ativas: " + e.getMessage(), e);
         }
