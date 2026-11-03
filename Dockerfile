@@ -17,12 +17,12 @@ FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
-# Só o necessário pra rodar: classes, jars, páginas e os CSVs que o banco
-# carrega no boot (casas do Interlegis + casas com SAPL confirmado)
+# Só o necessário pra rodar: classes, jars, páginas e o CSV que o banco
+# carrega no boot (casas do Interlegis com a sondagem de SAPLs vivos)
 COPY --from=build /app/bin/ bin/
 COPY lib/ lib/
 COPY web/ web/
-COPY casas_legislativas.csv casas_com_sapl.csv ./
+COPY casas_legislativas.csv ./
 
 EXPOSE 8080
 

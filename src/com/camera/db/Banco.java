@@ -40,7 +40,6 @@ public class Banco {
             }
             criarTabelas();
             popularCasas();
-            marcarCasasAtivas();
             System.out.println("Banco aberto em " + caminho);
         } catch (SQLException | IOException e) {
             throw new IllegalStateException("Falha ao abrir o banco: " + e.getMessage(), e);
@@ -83,6 +82,7 @@ public class Banco {
                 nome     TEXT NOT NULL,
                 uf       TEXT NOT NULL,
                 url_sapl TEXT NOT NULL,
+                ativa    INTEGER NOT NULL DEFAULT 0,
                 UNIQUE (nome, uf)
             )
             """,
@@ -143,25 +143,21 @@ public class Banco {
     // === Carga de casas (referência externa, do CSV da raiz) ===
 
     /**
-     * Popula casa_legislativa a partir do CSV (colunas Casa,Estado,URL — lista
-     * Interlegis). Só carrega se a tabela estiver vazia, para não duplicar a
-     * cada boot. Linhas malformadas (o CSV tem uma truncada: "Goianá") são
-     * puladas com aviso.
+     * Carrega casa_legislativa a partir do CSV (colunas Casa,Estado,URL,Ativa —
+     * lista Interlegis com a sondagem de SAPLs vivos). Roda TODO boot numa
+     * única transação: INSERT OR IGNORE mantém as casas, e o UPDATE sincroniza
+     * a coluna ativa com o CSV (uma re-sondagem atualiza o menu sem apagar o
+     * banco). Linhas malformadas são puladas com aviso.
      */
     private static void popularCasas() throws SQLException, IOException {
-        try (ResultSet rs = conexao.createStatement()
-                .executeQuery("SELECT COUNT(*) FROM casa_legislativa")) {
-            if (rs.next() && rs.getInt(1) > 0) {
-                return;
-            }
-        }
         if (!Files.isRegularFile(CSV_CASAS)) {
             System.out.println("Aviso: " + CSV_CASAS + " não encontrado; casa_legislativa fica vazia");
             return;
         }
         List<String> linhas = Files.readAllLines(CSV_CASAS, StandardCharsets.UTF_8);
         int carregadas = 0;
-        // Uma única transação: sem isso, cada INSERT faz fsync e o boot demora ~10s
+        // Uma única transação: sem isso, cada INSERT/UPDATE faz fsync e o boot
+        // do container chegou a demorar dezenas de segundos
         conexao.setAutoCommit(false);
         try {
             for (int i = 1; i < linhas.size(); i++) { // linha 0 = cabeçalho
@@ -174,8 +170,19 @@ public class Banco {
                     System.out.println("Aviso: linha " + (i + 1) + " do CSV malformada, pulada: " + linha);
                     continue;
                 }
-                inserirCasa(partes[0], partes[1], partes[2]);
+                inserirCasa(partes[0], partes[1], partes[2], partes[3].equals("1"));
                 carregadas++;
+            }
+            // a casa padrão nunca fica de fora do menu, mesmo com CSV desatualizado
+            try (var ps = conexao.prepareStatement(
+                    "UPDATE casa_legislativa SET ativa = 1 "
+                            + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
+                            + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
+                String padrao = Casas.URL_CASA_PADRAO
+                        .replace("https://", "").replace("http://", "");
+                ps.setString(1, padrao);
+                ps.setString(2, padrao);
+                ps.executeUpdate();
             }
             conexao.commit();
         } catch (SQLException e) {
@@ -184,15 +191,20 @@ public class Banco {
         } finally {
             conexao.setAutoCommit(true);
         }
-        System.out.println("Casas carregadas do CSV: " + carregadas);
+        System.out.println("Casas no CSV: " + carregadas);
     }
 
     /**
-     * Divide "nome,uf,url" de trás pra frente, porque o nome da casa pode ter
-     * vírgula. Devolve null se não der pra extrair os três campos válidos.
+     * Divide "nome,uf,url,ativa" de trás pra frente, porque o nome da casa
+     * pode ter vírgula. Devolve null se não der pra extrair os quatro campos
+     * válidos.
      */
     private static String[] separarDaDireita(String linha) {
-        int iUrl = linha.lastIndexOf(',');
+        int iAtiva = linha.lastIndexOf(',');
+        if (iAtiva < 0) {
+            return null;
+        }
+        int iUrl = linha.lastIndexOf(',', iAtiva - 1);
         if (iUrl < 0) {
             return null;
         }
@@ -202,14 +214,18 @@ public class Banco {
         }
         String nome = linha.substring(0, iUf).trim();
         String uf = linha.substring(iUf + 1, iUrl).trim();
-        String url = linha.substring(iUrl + 1).trim();
-        if (nome.isEmpty() || uf.length() != 2 || !url.startsWith("http")) {
+        String url = linha.substring(iUrl + 1, iAtiva).trim();
+        String ativa = linha.substring(iAtiva + 1).trim();
+        if (nome.isEmpty() || uf.length() != 2 || !url.startsWith("http")
+                || (!ativa.equals("0") && !ativa.equals("1"))) {
             return null;
         }
-        return new String[] { nome, uf, url };
+        return new String[] { nome, uf, url, ativa };
     }
 
-    private static void inserirCasa(String nome, String uf, String url) throws SQLException {
+    /** Insere a casa (se nova) e mantém a coluna ativa sincronizada com o CSV. */
+    private static void inserirCasa(String nome, String uf, String url, boolean ativa)
+            throws SQLException {
         try (var ps = conexao.prepareStatement(
                 "INSERT OR IGNORE INTO casa_legislativa (nome, uf, url_sapl) VALUES (?, ?, ?)")) {
             ps.setString(1, nome);
@@ -217,67 +233,17 @@ public class Banco {
             ps.setString(3, url);
             ps.executeUpdate();
         }
-    }
-
-    // === Casas com SAPL confirmado (menu do cadastro) ===
-
-    private static final Path CSV_CASAS_ATIVAS = Paths.get("casas_com_sapl.csv");
-
-    /**
-     * Marca as casas que TÊM SAPL no ar como ativas (coluna casa_legislativa.ativa).
-     * A lista vem de casas_com_sapl.csv (uma URL por linha), gerada por sondagem
-     * offline das 1048 casas do Interlegis — quem cadastra só vê casa com
-     * sistema funcionando. A casa padrão é sempre marcada.
-     */
-    private static void marcarCasasAtivas() {
-        try {
-            // transação única: 978 UPDATEs individuais = 978 fsyncs, e o boot
-            // do container chegou a demorar tens de segundos por isso
-            conexao.setAutoCommit(false);
-            try (Statement st = conexao.createStatement()) {
-                st.executeUpdate("UPDATE casa_legislativa SET ativa = 0");
-                // a casa padrão nunca fica de fora do menu
-                try (var ps = conexao.prepareStatement(
-                        "UPDATE casa_legislativa SET ativa = 1 "
-                                + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
-                                + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
-                    String padrao = Casas.URL_CASA_PADRAO
-                            .replace("https://", "").replace("http://", "");
-                    ps.setString(1, padrao);
-                    ps.setString(2, padrao);
-                    ps.executeUpdate();
-                }
-                int ativas = 0;
-                if (Files.isRegularFile(CSV_CASAS_ATIVAS)) {
-                    try (var ps = conexao.prepareStatement(
-                            "UPDATE casa_legislativa SET ativa = 1 "
-                                    + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
-                                    + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
-                        for (String linha : Files.readAllLines(CSV_CASAS_ATIVAS, StandardCharsets.UTF_8)) {
-                            String url = linha.trim();
-                            if (url.isEmpty()) {
-                                continue;
-                            }
-                            String limpa = url.replace("https://", "").replace("http://", "");
-                            ps.setString(1, limpa);
-                            ps.setString(2, limpa);
-                            ativas += ps.executeUpdate();
-                        }
-                    }
-                } else {
-                    System.out.println("Aviso: " + CSV_CASAS_ATIVAS
-                            + " não encontrado; menu de casas só terá a casa padrão");
-                }
-                conexao.commit();
-                System.out.println("Casas com SAPL confirmado marcadas como ativas: " + ativas);
-            } catch (SQLException e) {
-                conexao.rollback();
-                throw e;
-            } finally {
-                conexao.setAutoCommit(true);
-            }
-        } catch (SQLException | IOException e) {
-            throw new IllegalStateException("Falha ao marcar casas ativas: " + e.getMessage(), e);
+        try (var ps = conexao.prepareStatement(
+                "UPDATE casa_legislativa SET ativa = ? "
+                        + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
+                        + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
+            ps.setInt(1, ativa ? 1 : 0);
+            // sem barra final, igual ao RTRIM do WHERE (o CSV mistura as duas formas)
+            String limpa = url.replace("https://", "").replace("http://", "")
+                    .replaceAll("/+$", "");
+            ps.setString(2, limpa);
+            ps.setString(3, limpa);
+            ps.executeUpdate();
         }
     }
 }

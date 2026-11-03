@@ -87,7 +87,7 @@ Detalhes que fizeram diferença (descobertas testadas na API, nov/2026):
 - A instalação tem uma **casa padrão** (Nova Friburgo), aquecida no boot e nunca
   removida da memória.
 - No cadastro, o usuário escolhe a cidade entre as casas **com SAPL confirmado no
-  ar** (lista versionada em `casas_com_sapl.csv`, ~978 casas ativas de 1048
+  ar** (coluna `Ativa` no `casas_legislativas.csv`, ~978 casas ativas de 1048
   sondadas; a sondagem é um GET que precisa retornar 200, com a URL normalizada —
   barra final duplicada derrubava 96% dos resultados).
 - Outras casas ganham cliente + cache **só quando alguém segue um vereador delas**
