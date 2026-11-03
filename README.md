@@ -1,12 +1,16 @@
 # Vota+ — Consulta de Projetos por Vereador
 
 Projeto de faculdade: site para consultar os projetos legislativos (PLO, PLC, PDL,
-PRL e PEMLO) apresentados por vereadores da **Câmara Municipal de Nova Friburgo**,
-usando os dados públicos do [SAPL](https://sapl.novafriburgo.rj.leg.br).
+PRL e PEMLO) apresentados por vereadores de câmaras municipais que usam o SAPL
+(programa Interlegis do Senado). Você escolhe a sua cidade no cadastro, explora os
+projetos e segue vereadores para montar sua timeline.
 
 - **Back-end:** Java puro (sem frameworks) com `com.sun.net.httpserver` e Gson.
   Serve as páginas e uma pequena API que busca/filtra os dados no SAPL.
 - **Front-end:** HTML, CSS e JavaScript puros (pasta `web/`).
+- **Documentação:** [`docs/modelagem-banco.md`](docs/modelagem-banco.md) (MER, formas
+  normais, modelo físico e DDL) e [`docs/arquitetura.md`](docs/arquitetura.md)
+  (como a aplicação funciona por dentro).
 
 ## Como subir com Docker (recomendado)
 
