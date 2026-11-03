@@ -40,6 +40,7 @@ public class Banco {
             }
             criarTabelas();
             popularCasas();
+            marcarCasasAtivas();
             System.out.println("Banco aberto em " + caminho);
         } catch (SQLException | IOException e) {
             throw new IllegalStateException("Falha ao abrir o banco: " + e.getMessage(), e);
@@ -132,6 +133,11 @@ public class Banco {
         } catch (SQLException jaExiste) {
             // coluna já existe: nada a fazer
         }
+        try (Statement st = conexao.createStatement()) {
+            st.execute("ALTER TABLE casa_legislativa ADD COLUMN ativa INTEGER NOT NULL DEFAULT 0");
+        } catch (SQLException jaExiste) {
+            // coluna já existe: nada a fazer
+        }
     }
 
     // === Carga de casas (referência externa, do CSV da raiz) ===
@@ -210,6 +216,57 @@ public class Banco {
             ps.setString(2, uf);
             ps.setString(3, url);
             ps.executeUpdate();
+        }
+    }
+
+    // === Casas com SAPL confirmado (menu do cadastro) ===
+
+    private static final Path CSV_CASAS_ATIVAS = Paths.get("casas_com_sapl.csv");
+
+    /**
+     * Marca as casas que TÊM SAPL no ar como ativas (coluna casa_legislativa.ativa).
+     * A lista vem de casas_com_sapl.csv (uma URL por linha), gerada por sondagem
+     * offline das 1048 casas do Interlegis — quem cadastra só vê casa com
+     * sistema funcionando. A casa padrão é sempre marcada.
+     */
+    private static void marcarCasasAtivas() {
+        try (Statement st = conexao.createStatement()) {
+            st.executeUpdate("UPDATE casa_legislativa SET ativa = 0");
+            // a casa padrão nunca fica de fora do menu
+            try (var ps = conexao.prepareStatement(
+                    "UPDATE casa_legislativa SET ativa = 1 "
+                            + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
+                            + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
+                String padrao = Casas.URL_CASA_PADRAO
+                        .replace("https://", "").replace("http://", "");
+                ps.setString(1, padrao);
+                ps.setString(2, padrao);
+                ps.executeUpdate();
+            }
+            if (!Files.isRegularFile(CSV_CASAS_ATIVAS)) {
+                System.out.println("Aviso: " + CSV_CASAS_ATIVAS
+                        + " não encontrado; menu de casas só terá a casa padrão");
+                return;
+            }
+            int ativas = 0;
+            try (var ps = conexao.prepareStatement(
+                    "UPDATE casa_legislativa SET ativa = 1 "
+                            + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
+                            + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
+                for (String linha : Files.readAllLines(CSV_CASAS_ATIVAS, StandardCharsets.UTF_8)) {
+                    String url = linha.trim();
+                    if (url.isEmpty()) {
+                        continue;
+                    }
+                    String limpa = url.replace("https://", "").replace("http://", "");
+                    ps.setString(1, limpa);
+                    ps.setString(2, limpa);
+                    ativas += ps.executeUpdate();
+                }
+            }
+            System.out.println("Casas com SAPL confirmado marcadas como ativas: " + ativas);
+        } catch (SQLException | IOException e) {
+            throw new IllegalStateException("Falha ao marcar casas ativas: " + e.getMessage(), e);
         }
     }
 }

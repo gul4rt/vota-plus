@@ -396,7 +396,12 @@ a { color: var(--acento); }
   letter-spacing: 0.04em;
   color: var(--texto-suave);
 }
-.vereador-info dd { margin: 0; font-size: 0.95rem; }
+.vereador-info dd {
+  margin: 0;
+  font-size: 0.95rem;
+  /* e-mails/telefones longos quebram dentro da célula em vez de invadir a vizinha */
+  overflow-wrap: anywhere;
+}
 
 .biografia-caixa { margin: 0 0 18px; }
 .biografia-caixa summary { cursor: pointer; font-weight: 600; color: var(--acento); }
@@ -815,4 +820,23 @@ a { color: var(--acento); }
   .vereador-acoes { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
   .nav-links a { padding: 6px 8px; font-size: 0.88rem; }
   .nav-usuario { display: none; }
+}
+
+/* rótulo + select no modal (seletor de cidade) */
+.rotulo-campo {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+.form-conta select {
+  padding: 10px 12px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--superficie);
+  color: var(--texto);
+}
+.form-conta select:focus {
+  outline: 2px solid var(--acento);
+  border-color: var(--acento);
 }

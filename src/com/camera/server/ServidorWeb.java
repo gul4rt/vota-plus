@@ -300,7 +300,8 @@ public class ServidorWeb {
         }
         String termo = parametros(troca).getOrDefault("q", "").trim();
         JsonArray array = new JsonArray();
-        for (com.camera.db.Casas.Casa casa : com.camera.db.Casas.buscar(termo, 30)) {
+        // limite alto: o menu do cadastro carrega TODAS as casas com SAPL vivo (~978)
+        for (com.camera.db.Casas.Casa casa : com.camera.db.Casas.buscar(termo, 2000)) {
             JsonObject obj = new JsonObject();
             obj.addProperty("id", casa.id());
             obj.addProperty("nome", casa.nome());

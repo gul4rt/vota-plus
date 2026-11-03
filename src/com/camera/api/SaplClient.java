@@ -65,6 +65,10 @@ public class SaplClient {
     private List<JsonObject> cacheMaterias;
     private long cacheMateriasEm = 0; // momento do último carregamento (ms)
     private static final long TTL_MATERIAS_MS = 30 * 60 * 1000L;
+    /** Protege só a CARGA; leitores usam a referência trocada atomicamente. */
+    private final Object LOCK_MATERIAS = new Object();
+    private static final java.util.concurrent.atomic.AtomicBoolean RECARGA_EM_ANDAMENTO =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /**
      * @param urlCasa URL da casa conforme o CSV (ex.: https://sapl.cidade.uf.leg.br/).
@@ -88,7 +92,7 @@ public class SaplClient {
      */
     public List<Vereador> buscarVereadoresPorNome(String termo) throws SaplApiException {
         if (cacheParlamentares == null) {
-            carregarParlamentares();
+            garantirParlamentares();
         }
         List<Vereador> resultado = new ArrayList<>();
         String termoLower = termo.toLowerCase();
@@ -113,10 +117,10 @@ public class SaplClient {
 
         // Garante que os caches estão carregados
         if (cacheTiposProjeto == null) {
-            carregarTiposProjeto();
+            garantirTiposProjeto();
         }
         if (cacheParlamentarParaAutor == null) {
-            carregarAutores();
+            garantirAutores();
         }
 
         // Obtém o ID do autor correspondente a este parlamentar
@@ -159,72 +163,111 @@ public class SaplClient {
      * ~60 requisições: `tipo__in=<ids>` filtra os tipos consultados numa
      * cadeia única e `page_size=100` entrega 100 matérias por página.
      * Os ids vêm do endpoint de tipos, nunca hardcoded. 404 além do fim é
-     * tratado como encerramento (variação transitória da API). synchronized:
-     * sem isso, duas threads simultâneas baixam tudo em paralelo.
+     * tratado como encerramento (variação transitória da API).
+     *
+     * STALE-WHILE-REVALIDATE: cache vencido (TTL) responde NA HORA com os
+     * dados que tem e recarrega em background — sem isso, a primeira consulta
+     * depois de cada 30 min pagava a recarga inteira (~1 min). Só o arranque
+     * a frio (cache nulo) bloqueia de verdade.
      */
-    private synchronized void garantirMaterias() throws SaplApiException {
+    private void garantirMaterias() throws SaplApiException {
         boolean venceu = System.currentTimeMillis() - cacheMateriasEm > TTL_MATERIAS_MS;
         if (cacheMaterias != null && !venceu) {
             return;
         }
-        if (cacheTiposProjeto == null) {
-            carregarTiposProjeto();
-        }
-        // ids dos tipos consultados nesta instalação do SAPL
-        List<Integer> tiposConsultados = new ArrayList<>();
-        for (TipoProjeto tipo : cacheTiposProjeto.values()) {
-            if (SIGLAS_CONSULTA.contains(tipo.getSigla())) {
-                tiposConsultados.add(tipo.getId());
+        if (cacheMaterias != null) {
+            // venceu: devolve o cache velho imediatamente e agenda a recarga
+            if (RECARGA_EM_ANDAMENTO.compareAndSet(false, true)) {
+                Thread recarga = new Thread(() -> {
+                    try {
+                        carregarMaterias();
+                    } catch (SaplApiException e) {
+                        System.out.println("Aviso: recarga de matérias falhou (mantendo cache velho): "
+                                + e.getMessage());
+                    } finally {
+                        RECARGA_EM_ANDAMENTO.set(false);
+                    }
+                }, "recarga-materias");
+                recarga.setDaemon(true);
+                recarga.start();
             }
-        }
-        if (tiposConsultados.isEmpty()) {
-            cacheMaterias = new ArrayList<>();
-            cacheMateriasEm = System.currentTimeMillis();
             return;
         }
-        StringBuilder ids = new StringBuilder();
-        for (int i = 0; i < tiposConsultados.size(); i++) {
-            if (i > 0) ids.append(',');
-            ids.append(tiposConsultados.get(i));
+        // arranque a frio: aqui sim, esperar é inevitável (precisa dos dados)
+        synchronized (LOCK_MATERIAS) {
+            if (cacheMaterias == null) {
+                carregarMaterias();
+            }
         }
+    }
 
-        List<JsonObject> materias = new ArrayList<>();
-        int pagina = 1;
-        while (pagina <= MAX_PAGINAS_MATERIAS) {
-            String url = baseUrl + "/materia/materialegislativa/?tipo__in=" + ids
-                    + "&page_size=100&page=" + pagina;
-            JsonObject resposta;
-            try {
-                resposta = fazerRequisicao(url);
-            } catch (SaplApiException e) {
-                // 404 numa página além do fim é variação transitória da API
-                // (a paginação às vezes sinaliza o fim com 404): encerra a
-                // carga; outros erros abortam (a próxima consulta refaz o
-                // cache que falhou)
-                if (e.getMessage() != null && e.getMessage().contains("404")) {
+    /**
+     * Baixa TODAS as matérias dos tipos consultados e troca o cache de uma vez.
+     * O lock só protege a carga em si; leitores usam a referência atual
+     * (troca de referência é atômica), então recarga em background não trava
+     * consulta nenhuma.
+     */
+    private void carregarMaterias() throws SaplApiException {
+        synchronized (LOCK_MATERIAS) {
+            if (cacheTiposProjeto == null) {
+                garantirTiposProjeto();
+            }
+            // ids dos tipos consultados nesta instalação do SAPL
+            List<Integer> tiposConsultados = new ArrayList<>();
+            for (TipoProjeto tipo : cacheTiposProjeto.values()) {
+                if (SIGLAS_CONSULTA.contains(tipo.getSigla())) {
+                    tiposConsultados.add(tipo.getId());
+                }
+            }
+            if (tiposConsultados.isEmpty()) {
+                cacheMaterias = new ArrayList<>();
+                cacheMateriasEm = System.currentTimeMillis();
+                return;
+            }
+            StringBuilder ids = new StringBuilder();
+            for (int i = 0; i < tiposConsultados.size(); i++) {
+                if (i > 0) ids.append(',');
+                ids.append(tiposConsultados.get(i));
+            }
+
+            List<JsonObject> materias = new ArrayList<>();
+            int pagina = 1;
+            while (pagina <= MAX_PAGINAS_MATERIAS) {
+                String url = baseUrl + "/materia/materialegislativa/?tipo__in=" + ids
+                        + "&page_size=100&page=" + pagina;
+                JsonObject resposta;
+                try {
+                    resposta = fazerRequisicao(url);
+                } catch (SaplApiException e) {
+                    // 404 numa página além do fim é variação transitória da API
+                    // (a paginação às vezes sinaliza o fim com 404): encerra a
+                    // carga; outros erros abortam (a próxima consulta refaz o
+                    // cache que falhou)
+                    if (e.getMessage() != null && e.getMessage().contains("404")) {
+                        break;
+                    }
+                    throw e;
+                }
+                JsonArray resultados = resposta.getAsJsonArray("results");
+
+                if (resultados == null || resultados.size() == 0) {
+                    break; // não há mais páginas
+                }
+                for (JsonElement elem : resultados) {
+                    materias.add(elem.getAsJsonObject());
+                }
+
+                JsonObject pagination = resposta.getAsJsonObject("pagination");
+                if (pagination == null || pagination.get("next_page").isJsonNull()) {
                     break;
                 }
-                throw e;
+                pagina++;
             }
-            JsonArray resultados = resposta.getAsJsonArray("results");
-
-            if (resultados == null || resultados.size() == 0) {
-                break; // não há mais páginas
-            }
-            for (JsonElement elem : resultados) {
-                materias.add(elem.getAsJsonObject());
-            }
-
-            JsonObject pagination = resposta.getAsJsonObject("pagination");
-            if (pagination == null || pagination.get("next_page").isJsonNull()) {
-                break;
-            }
-            pagina++;
+            cacheMaterias = materias;
+            cacheMateriasEm = System.currentTimeMillis();
+            System.out.println("Cache de matérias carregado: " + materias.size()
+                    + " matérias em " + tiposConsultados.size() + " tipos consultados");
         }
-        cacheMaterias = materias;
-        cacheMateriasEm = System.currentTimeMillis();
-        System.out.println("Cache de matérias carregado: " + materias.size()
-                + " matérias em " + tiposConsultados.size() + " tipos consultados");
     }
 
     /**
@@ -233,13 +276,13 @@ public class SaplClient {
      */
     public void aquecerCache() throws SaplApiException {
         if (cacheParlamentares == null) {
-            carregarParlamentares();
+            garantirParlamentares();
         }
         if (cacheTiposProjeto == null) {
-            carregarTiposProjeto();
+            garantirTiposProjeto();
         }
         if (cacheParlamentarParaAutor == null) {
-            carregarAutores();
+            garantirAutores();
         }
         garantirMaterias();
     }
@@ -251,7 +294,7 @@ public class SaplClient {
      */
     public void preencherDetalhes(Vereador vereador) throws SaplApiException {
         if (cacheParlamentares == null) {
-            carregarParlamentares();
+            garantirParlamentares();
         }
         JsonObject p = cacheParlamentaresJson.get(vereador.getId());
         if (p == null) {
@@ -380,9 +423,27 @@ public class SaplClient {
 
     // === Métodos privados ===
 
+    /**
+     * Check-inside-lock: o aquecimento em background e a primeira requisição
+     * podem chegar juntos — sem isso, uma thread itera a lista que a outra
+     * está enchendo (race real: busca devolveu 0 vereadores com warmup ao
+     * mesmo tempo). Depois de carregado, o cache nunca mais muda.
+     */
+    private synchronized void garantirParlamentares() {
+        if (cacheParlamentares != null) return;
+        try {
+            carregarParlamentares();
+        } catch (SaplApiException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     private void carregarParlamentares() throws SaplApiException {
-        cacheParlamentares = new ArrayList<>();
-        cacheParlamentaresJson = new HashMap<>();
+        // monta em variáveis LOCAIS e publica só no fim: um leitor que chega
+        // no meio veria o campo não-nulo e iteraria a lista vazia (race real:
+        // a primeira busca após o cadastro devolvia 0 vereadores)
+        List<Vereador> parlamentares = new ArrayList<>();
+        Map<Integer, JsonObject> jsonPorId = new HashMap<>();
         int pagina = 1;
         while (true) {
             String url = baseUrl + "/parlamentares/parlamentar/?page_size=100&page=" + pagina;
@@ -396,7 +457,7 @@ public class SaplClient {
             for (JsonElement elem : resultados) {
                 JsonObject p = elem.getAsJsonObject();
                 try {
-                    cacheParlamentaresJson.put(p.get("id").getAsInt(), p);
+                    jsonPorId.put(p.get("id").getAsInt(), p);
                     Vereador vereador = new Vereador(
                             p.get("id").getAsInt(),
                             p.get("nome_parlamentar").getAsString(),
@@ -406,7 +467,7 @@ public class SaplClient {
                             p.has("ativo") && !p.get("ativo").isJsonNull()
                                     && p.get("ativo").getAsBoolean()
                     );
-                    cacheParlamentares.add(vereador);
+                    parlamentares.add(vereador);
                 } catch (Exception e) {
                     // pula registros malformados sem quebrar a carga
                 }
@@ -419,10 +480,21 @@ public class SaplClient {
             }
             pagina++;
         }
+        cacheParlamentares = parlamentares;
+        cacheParlamentaresJson = jsonPorId;
+    }
+
+    private synchronized void garantirAutores() {
+        if (cacheParlamentarParaAutor != null) return;
+        try {
+            carregarAutores();
+        } catch (SaplApiException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private void carregarAutores() throws SaplApiException {
-        cacheParlamentarParaAutor = new HashMap<>();
+        Map<Integer, Integer> autorPorParlamentar = new HashMap<>();
         int pagina = 1;
         while (true) {
             String url = baseUrl + "/base/autor/?page_size=100&page=" + pagina;
@@ -441,7 +513,7 @@ public class SaplClient {
                     if (tipo == 1 && autor.has("object_id") && !autor.get("object_id").isJsonNull()) {
                         int autorId = autor.get("id").getAsInt();
                         int parlamentarId = autor.get("object_id").getAsInt();
-                        cacheParlamentarParaAutor.put(parlamentarId, autorId);
+                        autorPorParlamentar.put(parlamentarId, autorId);
                     }
                 } catch (Exception e) {
                     // pula registros malformados
@@ -454,10 +526,20 @@ public class SaplClient {
             }
             pagina++;
         }
+        cacheParlamentarParaAutor = autorPorParlamentar;
+    }
+
+    private synchronized void garantirTiposProjeto() {
+        if (cacheTiposProjeto != null) return;
+        try {
+            carregarTiposProjeto();
+        } catch (SaplApiException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private void carregarTiposProjeto() throws SaplApiException {
-        cacheTiposProjeto = new HashMap<>();
+        Map<Integer, TipoProjeto> tipos = new HashMap<>();
         int pagina = 1;
         while (true) {
             String url = baseUrl + "/materia/tipomaterialegislativa/?page_size=100&page=" + pagina;
@@ -478,7 +560,7 @@ public class SaplClient {
                             t.has("descricao") && !t.get("descricao").isJsonNull()
                                     ? t.get("descricao").getAsString() : ""
                     );
-                    cacheTiposProjeto.put(tipo.getId(), tipo);
+                    tipos.put(tipo.getId(), tipo);
                 } catch (Exception e) {
                     // pula registros malformados
                 }
@@ -490,6 +572,7 @@ public class SaplClient {
             }
             pagina++;
         }
+        cacheTiposProjeto = tipos;
     }
 
     private Projeto converterParaProjeto(JsonObject materia) {

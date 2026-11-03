@@ -122,21 +122,16 @@ if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
       nome: document.getElementById('registrar-nome').value.trim(),
       senha: document.getElementById('registrar-senha').value,
     };
-    const casaSelecionada = casasNoDatalist.get(
-      document.getElementById('registrar-casa').value.trim());
+    const casaSelecionada = document.getElementById('registrar-casa').value;
     if (casaSelecionada) {
-      corpo.casaId = casaSelecionada;
+      corpo.casaId = parseInt(casaSelecionada, 10);
     }
     await submeterConta('/api/registrar', corpo);
   });
 
-  // Seletor de cidade: filtra as 1048 casas conforme digita (Goal 5)
-  const campoCasa = document.getElementById('registrar-casa');
-  let filtroCidadesTimer = null;
-  campoCasa.addEventListener('input', () => {
-    clearTimeout(filtroCidadesTimer);
-    filtroCidadesTimer = setTimeout(buscarCasas, 300);
-  });
+  // Menu de cidades: só casas com SAPL confirmado no ar (Goal 5).
+  // Carrega uma vez quando o modal é montado.
+  buscarCasas();
 
   botaoSair.addEventListener('click', async () => {
     try {
@@ -148,33 +143,22 @@ if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
   });
 }
 
-const casasNoDatalist = new Map(); // "Nome (UF)" -> id
-
 async function buscarCasas() {
-  const campo = document.getElementById('registrar-casa');
-  const lista = document.getElementById('lista-casas');
-  if (!campo || !lista) return;
-  const termo = campo.value.trim();
-  if (termo.length < 2) {
-    lista.innerHTML = '';
-    casasNoDatalist.clear();
-    return;
-  }
+  const menu = document.getElementById('registrar-casa');
+  if (!menu) return;
   try {
-    const resposta = await fetch('/api/casas?q=' + encodeURIComponent(termo));
+    const resposta = await fetch('/api/casas?q=');
     if (!resposta.ok) return;
     const dados = await resposta.json();
-    lista.innerHTML = '';
-    casasNoDatalist.clear();
+    // preserva a opção padrão; adiciona as casas vivas em ordem alfabética
     for (const casa of dados) {
-      const rotulo = casa.nome + ' (' + casa.uf + ')';
       const op = document.createElement('option');
-      op.value = rotulo;
-      lista.appendChild(op);
-      casasNoDatalist.set(rotulo, casa.id);
+      op.value = casa.id;
+      op.textContent = casa.nome + ' (' + casa.uf + ')';
+      menu.appendChild(op);
     }
   } catch {
-    /* seletor é opcional; falha não bloqueia o cadastro */
+    /* menu é opcional; falha não bloqueia o cadastro */
   }
 }
 

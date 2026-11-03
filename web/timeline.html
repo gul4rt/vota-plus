@@ -107,8 +107,10 @@
         <h3>Criar conta</h3>
         <input type="text" id="registrar-nome" placeholder="Nome de usuário (3–40 caracteres)" autocomplete="username">
         <input type="password" id="registrar-senha" placeholder="Senha (mínimo 6 caracteres)" autocomplete="new-password">
-        <input type="text" id="registrar-casa" list="lista-casas" placeholder="Sua cidade (opcional — padrão: Nova Friburgo)" autocomplete="off">
-        <datalist id="lista-casas"></datalist>
+        <label for="registrar-casa" class="rotulo-campo">Sua cidade (câmaras com SAPL no ar)</label>
+        <select id="registrar-casa">
+          <option value="">Nova Friburgo (padrão)</option>
+        </select>
         <button type="submit" class="botao botao-secundario">Criar conta</button>
       </form>
     </div>

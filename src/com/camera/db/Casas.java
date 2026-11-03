@@ -19,11 +19,15 @@ public class Casas {
     public record Casa(int id, String nome, String uf, String url) {
     }
 
-    /** Busca casas pelo nome/UF (para o seletor do cadastro), mais recentes não — ordem alfabética. */
+    /**
+     * Casas com SAPL confirmado (ativa = 1), pelo nome/UF — alimenta o menu
+     * do cadastro. Casas sem SAPL no ar não aparecem (não adianta cadastrar
+     * numa casa que não responde).
+     */
     public static synchronized List<Casa> buscar(String termo, int limite) {
         String like = "%" + termo.toLowerCase() + "%";
         String sql = "SELECT id, nome, uf, url_sapl FROM casa_legislativa "
-                + "WHERE LOWER(nome) LIKE ? OR LOWER(uf) LIKE ? "
+                + "WHERE ativa = 1 AND (LOWER(nome) LIKE ? OR LOWER(uf) LIKE ?) "
                 + "ORDER BY nome LIMIT ?";
         try (PreparedStatement ps = Banco.conexao().prepareStatement(sql)) {
             ps.setString(1, like);
