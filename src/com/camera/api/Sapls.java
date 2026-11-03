@@ -57,8 +57,4 @@ public class Sapls {
             }
         }
     }
-
-    public static synchronized int quantasVivas() {
-        return VIVOS.size();
-    }
 }

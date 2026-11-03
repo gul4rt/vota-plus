@@ -55,6 +55,13 @@ public class SaplClient {
     private Map<Integer, JsonObject> cacheParlamentaresJson; // id parlamentar -> JSON bruto
     private Map<Integer, Integer> cacheParlamentarParaAutor; // id parlamentar -> id autor
     private Map<Integer, TipoProjeto> cacheTiposProjeto;
+    /**
+     * Partido/mandato por parlamentar: vem de filiacao/mandato (2 requisições
+     * por vereador). Sem cache, cada visita ao MESMO vereador pagava de novo —
+     * e o espelho de "seguir" também consulta. Mudam raramente: cache pela
+     * vida do servidor, igual ao de parlamentares (decisão 4).
+     */
+    private final Map<Integer, String[]> cachePartidoMandato = new HashMap<>();
 
     /**
      * Cache de matérias legislativas: a API não filtra por autor, então a
@@ -317,8 +324,20 @@ public class SaplClient {
             biografia = decodificarEntidades(biografia);
             vereador.setBiografia(biografia.isBlank() ? null : biografia);
         }
-        vereador.setPartido(buscarPartidoAtual(vereador.getId()));
-        vereador.setMandato(buscarMandatoAtual(vereador.getId()));
+        String[] partidoMandato = partidoMandatoDe(vereador.getId());
+        vereador.setPartido(partidoMandato[0]);
+        vereador.setMandato(partidoMandato[1]);
+    }
+
+    /** [partido, mandato] do cache; busca na API só na primeira vez. */
+    private String[] partidoMandatoDe(int parlamentarId) throws SaplApiException {
+        String[] emCache = cachePartidoMandato.get(parlamentarId);
+        if (emCache != null) {
+            return emCache;
+        }
+        String[] par = { buscarPartidoAtual(parlamentarId), buscarMandatoAtual(parlamentarId) };
+        cachePartidoMandato.put(parlamentarId, par);
+        return par;
     }
 
     /** Decodifica entidades HTML comuns (&aacute;, &#233;, ...) que vêm na biografia. */
