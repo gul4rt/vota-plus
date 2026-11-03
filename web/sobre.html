@@ -44,23 +44,24 @@
       <div class="cartao" style="margin-top:18px">
         <h2>O que é</h2>
         <p>O Vota+ é um projeto de faculdade que facilita o acompanhamento da atuação dos
-          vereadores da Câmara Municipal de Nova Friburgo. Ele consulta os projetos
-          legislativos (PLO, PLC, PDL, PRL e PEMLO) apresentados por cada parlamentar e
-          permite criar uma conta para <strong>seguir</strong> vereadores e receber uma
-          <strong>timeline</strong> com os projetos mais recentes deles.</p>
+          vereadores das câmaras municipais que usam o SAPL. Você escolhe a sua cidade no
+          cadastro, consulta os projetos legislativos (PLO, PLC, PDL, PRL e PEMLO)
+          apresentados por cada parlamentar e pode criar uma conta para <strong>seguir</strong>
+          vereadores e receber uma <strong>timeline</strong> com os projetos mais recentes deles.</p>
 
         <h2>De onde vêm os dados</h2>
-        <p>Todos os dados exibidos vêm do
-          <a href="https://sapl.novafriburgo.rj.leg.br" target="_blank" rel="noopener">SAPL</a>
-          — Sistema de Apoio ao Processo Legislativo da Câmara, uma plataforma pública do
-          programa Interlegis do Senado Federal. O site consulta a API pública do SAPL em
-          tempo real; os projetos dos vereadores que você segue ficam em um espelho local
-          para a timeline abrir instantaneamente.</p>
+        <p>Todos os dados vêm da API pública do
+          <a href="https://www12.senado.leg.br/institucional/interlegis" target="_blank" rel="noopener">SAPL</a>
+          — Sistema de Apoio ao Processo Legislativo — da câmara da cidade que você
+          escolher, uma plataforma pública do programa Interlegis do Senado Federal
+          (hoje, quase mil câmaras brasileiras publicam seus dados assim). O site
+          consulta a API em tempo real; os projetos dos vereadores que você segue ficam
+          em um espelho local para a timeline abrir instantaneamente.</p>
 
         <h2>Como funciona</h2>
         <ul>
           <li><strong>Consulta:</strong> busque o vereador pelo nome e veja todos os projetos apresentados, com filtros por período e tipo.</li>
-          <li><strong>Conta:</strong> crie um usuário e senha para seguir vereadores (a senha é guardada com hash PBKDF2 — nós nunca a vemos em texto puro).</li>
+          <li><strong>Conta:</strong> crie um usuário e senha, escolhendo a sua cidade entre as câmaras com SAPL no ar (a senha é guardada com hash PBKDF2 — nós nunca a vemos em texto puro).</li>
           <li><strong>Timeline:</strong> os projetos dos vereadores seguidos, do mais recente para o mais antigo.</li>
           <li><strong>Perguntar à IA:</strong> em cada projeto da timeline, um link abre seu assistente de IA preferido com um pedido de explicação em linguagem simples.</li>
         </ul>
@@ -70,9 +71,10 @@
 
   <footer class="rodape">
     <div class="container">
-      <p>Os dados exibidos são fornecidos pelo
-        <a href="https://sapl.novafriburgo.rj.leg.br" target="_blank" rel="noopener">SAPL</a>
-        — Sistema de Apoio ao Processo Legislativo da Câmara Municipal de Nova Friburgo.</p>
+      <p>Os dados exibidos são fornecidos pelas APIs públicas dos
+        <a href="https://www12.senado.leg.br/institucional/interlegis" target="_blank" rel="noopener">SAPLs</a>
+        — Sistema de Apoio ao Processo Legislativo — das câmaras municipais
+        participantes do programa Interlegis do Senado Federal.</p>
     </div>
   </footer>
 
