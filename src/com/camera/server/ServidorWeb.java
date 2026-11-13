@@ -64,28 +64,24 @@ public class ServidorWeb {
         servidor.createContext("/api/eu", app::responderEu);
         servidor.createContext("/api/seguidos", app::responderSeguidos);
         servidor.createContext("/api/timeline", app::responderTimeline);
+        servidor.createContext("/api/eu/senha", app::responderTrocarSenha);
+        servidor.createContext("/api/eu/cidade", app::responderTrocarCidade);
         // Pool de threads: a busca de projetos pode demorar (várias páginas da API)
         servidor.setExecutor(Executors.newFixedThreadPool(4));
         servidor.start();
         System.out.println("Servidor rodando em http://localhost:" + PORTA);
-
-        // Aquece o cache da casa PADRÃO em background (as outras casas só
-        // ganham cache quando alguém segue um vereador delas — Goal 5)
-        Thread aquecimento = new Thread(() -> {
-            try {
-                com.camera.api.Sapls.padrao().aquecerCache();
-                System.out.println("Cache do SAPL padrão aquecido — consultas rápidas a partir de agora.");
-            } catch (SaplClient.SaplApiException e) {
-                System.out.println("Aviso: não foi possível aquecer o cache do SAPL: " + e.getMessage());
-            }
-        }, "aquecimento-sapl");
-        aquecimento.setDaemon(true);
-        aquecimento.start();
+        // Sem casa padrão: nada a aquecer no boot — o cadastro de cada conta
+        // aquece o cache da cidade escolhida (e o SWR cuida do resto do dia).
     }
 
     // === Rotas da API ===
 
     private void responderVereadores(HttpExchange troca) throws IOException {
+        if (sessaoDaRequisicao(troca) == null) {
+            // sem login não há casa definida — a busca depende da casa da conta
+            responderErro(troca, 401, "Entre na sua conta para consultar vereadores");
+            return;
+        }
         Map<String, String> params = parametros(troca);
         String nome = params.getOrDefault("nome", "").trim();
         if (nome.isEmpty()) {
@@ -93,7 +89,9 @@ public class ServidorWeb {
             return;
         }
         try {
-            List<Vereador> vereadores = saplDaRequisicao(troca).buscarVereadoresPorNome(nome);
+            if (responderSemCasa(troca)) return;
+            SaplClient cliente = com.camera.api.Sapls.cliente(casaDaSessao(troca));
+            List<Vereador> vereadores = cliente.buscarVereadoresPorNome(nome);
             JsonArray array = new JsonArray();
             for (Vereador v : vereadores) {
                 JsonObject obj = new JsonObject();
@@ -112,6 +110,10 @@ public class ServidorWeb {
 
     /** Cartão do vereador: dados extras preenchidos só para o vereador escolhido. */
     private void responderVereador(HttpExchange troca) throws IOException {
+        if (sessaoDaRequisicao(troca) == null) {
+            responderErro(troca, 401, "Entre na sua conta para consultar vereadores");
+            return;
+        }
         Map<String, String> params = parametros(troca);
         int id;
         try {
@@ -121,7 +123,8 @@ public class ServidorWeb {
             return;
         }
         try {
-            SaplClient cliente = saplDaRequisicao(troca);
+            if (responderSemCasa(troca)) return;
+            SaplClient cliente = com.camera.api.Sapls.cliente(casaDaSessao(troca));
             Vereador vereador = encontrarVereadorPorId(id, cliente);
             if (vereador == null) {
                 responderErro(troca, 404, "Vereador não encontrado");
@@ -140,9 +143,9 @@ public class ServidorWeb {
             obj.addProperty("telefone", vereador.getTelefone() != null ? vereador.getTelefone() : "");
             obj.addProperty("biografia", vereador.getBiografia() != null ? vereador.getBiografia() : "");
             obj.addProperty("mandato", vereador.getMandato() != null ? vereador.getMandato() : "");
-            // casa do vereador = casa ativa da requisição (as buscas sempre passam
-            // por saplDaRequisicao) — o front usa pra montar o meta do detalhe
-            obj.add("casa", jsonCasa(casaAtiva(troca)));
+            // casa do vereador = casa da conta (as buscas sempre passam por ela)
+            // — o front usa pra montar o meta do detalhe
+            obj.add("casa", jsonCasa(casaDaSessao(troca)));
             responderJson(troca, 200, gson.toJson(obj));
         } catch (SaplClient.SaplApiException e) {
             responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());
@@ -150,6 +153,10 @@ public class ServidorWeb {
     }
 
     private void responderProjetos(HttpExchange troca) throws IOException {
+        if (sessaoDaRequisicao(troca) == null) {
+            responderErro(troca, 401, "Entre na sua conta para consultar vereadores");
+            return;
+        }
         Map<String, String> params = parametros(troca);
         int id;
         try {
@@ -162,7 +169,8 @@ public class ServidorWeb {
         // Para achar o vereador pelo id, busca por um termo genérico e filtra.
         // (o cliente não expõe busca por id; mantemos simples)
         try {
-            SaplClient cliente = saplDaRequisicao(troca);
+            if (responderSemCasa(troca)) return;
+            SaplClient cliente = com.camera.api.Sapls.cliente(casaDaSessao(troca));
             Vereador alvo = encontrarVereadorPorId(id, cliente);
             if (alvo == null) {
                 responderErro(troca, 404, "Vereador não encontrado");
@@ -216,19 +224,22 @@ public class ServidorWeb {
             responderErro(troca, 400, erro);
             return;
         }
-        // casaId é opcional: sem ele, o usuário fica na casa padrão da instalação
-        Integer casaId = null;
-        if (corpo.has("casaId") && !corpo.get("casaId").isJsonNull()) {
-            try {
-                casaId = corpo.get("casaId").getAsInt();
-            } catch (Exception e) {
-                responderErro(troca, 400, "O campo casaId deve ser numérico");
-                return;
-            }
-            if (!com.camera.db.Casas.existe(casaId)) {
-                responderErro(troca, 400, "Casa legislativa não encontrada");
-                return;
-            }
+        // casaId é obrigatório: a conta nasce na cidade escolhida — não há
+        // casa padrão (tratamento nacional desde nov/2026)
+        if (!corpo.has("casaId") || corpo.get("casaId").isJsonNull()) {
+            responderErro(troca, 400, "Escolha a sua cidade no cadastro");
+            return;
+        }
+        Integer casaId;
+        try {
+            casaId = corpo.get("casaId").getAsInt();
+        } catch (Exception e) {
+            responderErro(troca, 400, "O campo casaId deve ser numérico");
+            return;
+        }
+        if (!com.camera.db.Casas.existe(casaId)) {
+            responderErro(troca, 400, "Casa legislativa não encontrada");
+            return;
         }
         Integer id = com.camera.db.Usuarios.registrar(nome, senha, casaId);
         if (id == null) {
@@ -291,9 +302,99 @@ public class ServidorWeb {
         }
         JsonObject obj = new JsonObject();
         obj.addProperty("nome", sessao.nome());
-        Integer casaId = casaIdDoUsuario(sessao); // null = casa padrão (não passar null p/ int!)
+        Integer casaId = casaIdDoUsuario(sessao); // null = conta sem cidade
         obj.add("casa", casaId == null ? null : jsonCasa(casaId));
         responderJson(troca, 200, gson.toJson(obj));
+    }
+
+    /** POST /api/eu/senha {senhaAtual, novaSenha} — troca de senha do próprio usuário. */
+    private void responderTrocarSenha(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("POST")) {
+            responderErro(troca, 405, "Método não suportado (use POST)");
+            return;
+        }
+        com.camera.db.Usuarios.Sessao sessao = sessaoDaRequisicao(troca);
+        if (sessao == null) {
+            responderErro(troca, 401, "Não autenticado");
+            return;
+        }
+        JsonObject corpo;
+        try {
+            corpo = gson.fromJson(new String(troca.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), JsonObject.class);
+        } catch (Exception e) {
+            responderErro(troca, 400, "Corpo inválido");
+            return;
+        }
+        String senhaAtual = corpo.has("senhaAtual") ? corpo.get("senhaAtual").getAsString() : "";
+        String novaSenha = corpo.has("novaSenha") ? corpo.get("novaSenha").getAsString() : "";
+        if (senhaAtual.isEmpty() || novaSenha.length() < 6 || novaSenha.length() > 100) {
+            responderErro(troca, 400, "A nova senha deve ter entre 6 e 100 caracteres");
+            return;
+        }
+        boolean ok = com.camera.db.Usuarios.trocarSenha(sessao.usuarioId(), senhaAtual, novaSenha);
+        if (!ok) {
+            responderErro(troca, 401, "Senha atual incorreta");
+            return;
+        }
+        responderJson(troca, 200, "{\"atualizada\": true}");
+    }
+
+    /** POST /api/eu/cidade {casaId} — troca a cidade da conta (e aquece o cache dela). */
+    private void responderTrocarCidade(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("POST")) {
+            responderErro(troca, 405, "Método não suportado (use POST)");
+            return;
+        }
+        com.camera.db.Usuarios.Sessao sessao = sessaoDaRequisicao(troca);
+        if (sessao == null) {
+            responderErro(troca, 401, "Não autenticado");
+            return;
+        }
+        JsonObject corpo;
+        try {
+            corpo = gson.fromJson(new String(troca.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), JsonObject.class);
+        } catch (Exception e) {
+            responderErro(troca, 400, "Corpo inválido");
+            return;
+        }
+        if (!corpo.has("casaId") || corpo.get("casaId").isJsonNull()) {
+            responderErro(troca, 400, "Escolha a nova cidade");
+            return;
+        }
+        int casaId;
+        try {
+            casaId = corpo.get("casaId").getAsInt();
+        } catch (Exception e) {
+            responderErro(troca, 400, "O campo casaId deve ser numérico");
+            return;
+        }
+        if (!com.camera.db.Casas.existe(casaId)) {
+            responderErro(troca, 400, "Casa legislativa não encontrada");
+            return;
+        }
+        if (!com.camera.db.Usuarios.trocarCidade(sessao.usuarioId(), casaId)) {
+            responderErro(troca, 500, "Não foi possível atualizar a cidade");
+            return;
+        }
+        // cidade nova = começo limpo: deixa de seguir os vereadores da cidade
+        // anterior (o front avisa antes de aplicar)
+        int seguidosRemovidos = com.camera.db.Seguidos.limparSeguidos(sessao.usuarioId());
+        // a cidade nova entra no mesmo fluxo do cadastro: aquece em background
+        final int casaParaAquecer = casaId;
+        Thread aquecer = new Thread(() -> {
+            try {
+                com.camera.api.Sapls.cliente(casaParaAquecer).aquecerCache();
+            } catch (Exception e) {
+                System.out.println("Aviso: falha ao aquecer a casa " + casaParaAquecer);
+            }
+        }, "aquecimento-troca-cidade");
+        aquecer.setDaemon(true);
+        aquecer.start();
+        JsonObject resposta = new JsonObject();
+        resposta.addProperty("nome", sessao.nome());
+        resposta.addProperty("seguidosRemovidos", seguidosRemovidos);
+        resposta.add("casa", jsonCasa(casaId));
+        responderJson(troca, 200, gson.toJson(resposta));
     }
 
     /** GET /api/casas?q= — para o seletor de casa do cadastro (Goal 5). */
@@ -395,7 +496,7 @@ public class ServidorWeb {
         return token == null ? null : com.camera.db.Usuarios.sessaoPorToken(token);
     }
 
-    /** Casa do usuário (ou null = casa padrão da instalação). */
+    /** Casa da conta logada (null = conta sem cidade — cadastro antigo). */
     private Integer casaIdDoUsuario(com.camera.db.Usuarios.Sessao sessao) {
         return sessao == null ? null : sessao.casaId();
     }
@@ -404,14 +505,19 @@ public class ServidorWeb {
      * Casa "ativa" da requisição: a do usuário logado, ou a padrão se
      * deslogado. Todas as consultas ao SAPL passam por aqui (Goal 5).
      */
-    private int casaAtiva(HttpExchange troca) {
-        Integer casaId = casaIdDoUsuario(sessaoDaRequisicao(troca));
-        return casaId != null ? casaId : com.camera.db.Casas.idPadrao();
+    /** Casa da conta logada nesta requisição, ou null (conta sem cidade). */
+    private Integer casaDaSessao(HttpExchange troca) {
+        return casaIdDoUsuario(sessaoDaRequisicao(troca));
     }
 
-    /** Cliente do SAPL da casa ativa desta requisição. */
-    private SaplClient saplDaRequisicao(HttpExchange troca) {
-        return com.camera.api.Sapls.cliente(casaAtiva(troca));
+    /** 409 quando a conta não tem cidade — sem fallback de casa padrão. */
+    private boolean responderSemCasa(HttpExchange troca) throws IOException {
+        Integer casaId = casaDaSessao(troca);
+        if (casaId == null) {
+            responderErro(troca, 409, "Escolha a sua cidade no cadastro para consultar");
+            return true;
+        }
+        return false;
     }
 
     // === Rotas de "seguir vereador" ===
@@ -475,7 +581,8 @@ public class ServidorWeb {
         }
 
         try {
-            int casaId = casaAtiva(troca);
+            if (responderSemCasa(troca)) return;
+            int casaId = casaDaSessao(troca);
             SaplClient cliente = com.camera.api.Sapls.cliente(casaId);
             Vereador alvo = encontrarVereadorPorId(vereadorId, cliente);
             if (alvo == null) {

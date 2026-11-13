@@ -32,7 +32,17 @@
       </div>
       <div class="nav-direita">
         <div class="nav-conta" id="nav-conta">
-          <span id="nav-usuario" class="nav-usuario" hidden></span>
+          <div class="menu-conta">
+            <button id="nav-usuario" class="nav-usuario" hidden></button>
+            <div id="menu-conta-lista" class="menu-conta-lista" hidden>
+              <div class="menu-conta-cabecalho">
+                <span id="menu-conta-nome" class="menu-conta-nome"></span>
+                <span id="menu-conta-cidade" class="menu-conta-cidade"></span>
+              </div>
+              <button id="item-trocar-cidade" type="button">Trocar cidade</button>
+              <button id="item-trocar-senha" type="button">Trocar senha</button>
+            </div>
+          </div>
           <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
           <button id="botao-entrar" class="botao botao-primario">Entrar</button>
         </div>
@@ -50,6 +60,15 @@
         <input type="text" id="campo-nome" placeholder="Digite o nome do vereador… Ex.: Angelo, Alda, Adalberto" autocomplete="off">
         <button type="submit" id="botao-buscar" class="botao botao-primario">Buscar</button>
       </form>
+
+      <!-- consulta exige conta: sem login não há casa definida para a busca -->
+      <div id="bloqueio-consulta" class="caixa-vazio caixa-bloqueio" hidden>
+        <p>Entre na sua conta para consultar os vereadores da sua cidade.</p>
+        <div class="acoes-bloqueio">
+          <button id="botao-bloqueio-entrar" class="botao botao-primario">Entrar</button>
+          <button id="botao-bloqueio-criar" class="botao botao-secundario">Criar conta</button>
+        </div>
+      </div>
 
       <p id="status" class="status">Digite o nome de um vereador e clique em Buscar.</p>
       <div id="carregando" class="carregando" hidden><span class="spinner"></span></div>
@@ -223,10 +242,30 @@
         <input type="text" id="registrar-nome" placeholder="Nome de usuário (3–40 caracteres)" autocomplete="username">
         <input type="password" id="registrar-senha" placeholder="Senha (mínimo 6 caracteres)" autocomplete="new-password">
         <label for="registrar-casa" class="rotulo-campo">Sua cidade (câmaras com SAPL no ar)</label>
-        <select id="registrar-casa">
-          <option value="">Nova Friburgo</option>
+        <select id="registrar-casa" required>
+          <option value="" disabled selected>Escolha sua cidade…</option>
         </select>
         <button type="submit" class="botao botao-secundario">Criar conta</button>
+      </form>
+
+      <form id="form-trocar-cidade" class="form-conta" hidden>
+        <h3>Trocar cidade</h3>
+        <p class="texto-suave">A timeline muda com você: ao alterar a sua cidade, a busca
+          e o feed passam a usar o SAPL da casa legislativa nova.</p>
+        <p class="aviso-troca-cidade">⚠️ Você deixará de seguir os vereadores da cidade
+          anterior — a timeline começa do zero com a cidade nova.</p>
+        <label for="trocar-casa" class="rotulo-campo">Nova cidade (câmaras com SAPL no ar)</label>
+        <select id="trocar-casa" required>
+          <option value="" disabled selected>Escolha a nova cidade…</option>
+        </select>
+        <button type="submit" class="botao botao-primario">Salvar cidade</button>
+      </form>
+
+      <form id="form-trocar-senha" class="form-conta" hidden>
+        <h3>Trocar senha</h3>
+        <input type="password" id="senha-atual" placeholder="Senha atual" autocomplete="current-password">
+        <input type="password" id="senha-nova" placeholder="Nova senha (mínimo 6 caracteres)" autocomplete="new-password">
+        <button type="submit" class="botao botao-primario">Salvar senha</button>
       </form>
     </div>
   </div>

@@ -82,6 +82,57 @@ public class Usuarios {
         }
     }
 
+    // === Conta: senha e cidade ===
+
+    /**
+     * Troca a senha: confere a atual em tempo constante e grava hash+salt novos
+     * (PBKDF2 com salt fresco, mesma política do cadastro). false = senha atual errada.
+     */
+    public static synchronized boolean trocarSenha(int usuarioId, String senhaAtual, String novaSenha) {
+        try {
+            String[] registro;
+            try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                    "SELECT senha_hash, salt FROM usuario WHERE id = ?")) {
+                ps.setInt(1, usuarioId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return false;
+                    }
+                    registro = new String[] { rs.getString(1), rs.getString(2) };
+                }
+            }
+            byte[] hashAtual = gerarHash(senhaAtual, hexParaBytes(registro[1]));
+            byte[] hashSalvo = hexParaBytes(registro[0]);
+            // MessageDigest.isEqual: comparação em tempo constante
+            if (!MessageDigest.isEqual(hashAtual, hashSalvo)) {
+                return false;
+            }
+            byte[] salt = novoSalt();
+            byte[] hash = gerarHash(novaSenha, salt);
+            try (PreparedStatement up = Banco.conexao().prepareStatement(
+                    "UPDATE usuario SET senha_hash = ?, salt = ? WHERE id = ?")) {
+                up.setString(1, hex(hash));
+                up.setString(2, hex(salt));
+                up.setInt(3, usuarioId);
+                return up.executeUpdate() == 1;
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao trocar senha: " + e.getMessage(), e);
+        }
+    }
+
+    /** Atualiza a cidade (casa) da conta — mudança de cidade, correção, contas antigas. */
+    public static synchronized boolean trocarCidade(int usuarioId, int casaId) {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "UPDATE usuario SET casa_id = ? WHERE id = ?")) {
+            ps.setInt(1, casaId);
+            ps.setInt(2, usuarioId);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao trocar cidade: " + e.getMessage(), e);
+        }
+    }
+
     // === Sessões ===
 
     /** Cria uma sessão nova e devolve o token (vai pro cookie HttpOnly). */

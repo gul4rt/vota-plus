@@ -9,12 +9,10 @@ import java.util.List;
 
 /**
  * Consultas sobre casa_legislativa (referência externa, do CSV).
- * A casa padrão é a que a instalação do Vota+ serve — hoje Nova Friburgo,
- * definida pela URL abaixo e usada quando o usuário não escolhe outra.
+ * Não existe casa padrão: cada conta nasce com a cidade que o usuário
+ * escolheu no cadastro, e é o SAPL dela que as consultas usam.
  */
 public class Casas {
-
-    public static final String URL_CASA_PADRAO = "https://sapl.novafriburgo.rj.leg.br";
 
     public record Casa(int id, String nome, String uf, String url) {
     }
@@ -76,24 +74,5 @@ public class Casas {
         } catch (SQLException e) {
             throw new IllegalStateException("Falha ao buscar casa: " + e.getMessage(), e);
         }
-    }
-
-    /** Id da casa padrão (pela URL da instalação); fallback: primeira casa do banco. */
-    public static synchronized int idPadrao() {
-        try (PreparedStatement ps = Banco.conexao().prepareStatement(
-                "SELECT id FROM casa_legislativa WHERE ? LIKE url_sapl || '%' "
-                        + "OR url_sapl LIKE ? || '%' ORDER BY id LIMIT 1")) {
-            ps.setString(1, URL_CASA_PADRAO);
-            ps.setString(2, URL_CASA_PADRAO);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Falha ao buscar casa padrão: " + e.getMessage(), e);
-        }
-        System.out.println("Aviso: casa padrão (" + URL_CASA_PADRAO + ") não está no CSV; usando casa id 1");
-        return 1;
     }
 }

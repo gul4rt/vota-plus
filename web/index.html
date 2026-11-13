@@ -31,6 +31,21 @@
         <a href="timeline.html">Timeline</a>
       </div>
       <div class="nav-direita">
+        <div class="nav-conta" id="nav-conta">
+          <div class="menu-conta">
+            <button id="nav-usuario" class="nav-usuario" hidden></button>
+            <div id="menu-conta-lista" class="menu-conta-lista" hidden>
+              <div class="menu-conta-cabecalho">
+                <span id="menu-conta-nome" class="menu-conta-nome"></span>
+                <span id="menu-conta-cidade" class="menu-conta-cidade"></span>
+              </div>
+              <button id="item-trocar-cidade" type="button">Trocar cidade</button>
+              <button id="item-trocar-senha" type="button">Trocar senha</button>
+            </div>
+          </div>
+          <button id="botao-sair" class="botao botao-secundario" hidden>Sair</button>
+          <button id="botao-entrar" class="botao botao-primario">Entrar</button>
+        </div>
         <button id="botao-tema" class="botao-tema" aria-label="Alternar tema claro/escuro">◐</button>
       </div>
     </div>
@@ -49,11 +64,11 @@
       <div class="grade grade-2">
         <div class="cartao">
           <h2>O que é o Vota+</h2>
-          <p>Um projeto de faculdade que facilita acompanhar os vereadores das câmaras
-            municipais que usam o SAPL. Você busca o parlamentar da sua cidade, vê todos
-            os projetos apresentados — com panorama em gráficos e um atalho
-            “Perguntar à IA” em cada um — e pode criar conta para
-            <strong>seguir</strong> vereadores e acompanhá-los numa <strong>timeline</strong>.</p>
+          <p>Trazer transparência à atuação dos vereadores: aqui você consulta os projetos
+            legislativos apresentados nas câmaras municipais, vê o panorama de produção de
+            cada parlamentar em gráficos e pode pedir a uma IA que explique qualquer projeto
+            em linguagem simples. Crie a sua conta para seguir os vereadores da sua cidade
+            e acompanhar, numa <strong>timeline</strong>, tudo o que eles apresentam.</p>
         </div>
         <div class="cartao">
           <h2>De onde vêm os dados</h2>
@@ -78,6 +93,54 @@
   </footer>
 
   <div id="toast" class="toast" role="status"></div>
+
+  <!-- Modal de conta (mesmo da consulta/timeline) -->
+  <div id="fundo-modal" class="fundo-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+      <button id="botao-fechar-modal" class="fechar-modal" aria-label="Fechar">&times;</button>
+      <h2 id="modal-titulo">Sua conta</h2>
+      <p id="modal-status" class="status"></p>
+
+      <form id="form-entrar" class="form-conta">
+        <h3>Entrar</h3>
+        <input type="text" id="entrar-nome" placeholder="Nome de usuário" autocomplete="username">
+        <input type="password" id="entrar-senha" placeholder="Senha" autocomplete="current-password">
+        <button type="submit" class="botao botao-primario">Entrar</button>
+      </form>
+
+      <form id="form-registrar" class="form-conta">
+        <h3>Criar conta</h3>
+        <input type="text" id="registrar-nome" placeholder="Nome de usuário (3–40 caracteres)" autocomplete="username">
+        <input type="password" id="registrar-senha" placeholder="Senha (mínimo 6 caracteres)" autocomplete="new-password">
+        <label for="registrar-casa" class="rotulo-campo">Sua cidade (câmaras com SAPL no ar)</label>
+        <select id="registrar-casa" required>
+          <option value="" disabled selected>Escolha sua cidade…</option>
+        </select>
+        <button type="submit" class="botao botao-secundario">Criar conta</button>
+      </form>
+
+      <form id="form-trocar-cidade" class="form-conta" hidden>
+        <h3>Trocar cidade</h3>
+        <p class="texto-suave">A timeline muda com você: ao alterar a sua cidade, a busca
+          e o feed passam a usar o SAPL da casa legislativa nova.</p>
+        <p class="aviso-troca-cidade">⚠️ Você deixará de seguir os vereadores da cidade
+          anterior — a timeline começa do zero com a cidade nova.</p>
+        <label for="trocar-casa" class="rotulo-campo">Nova cidade (câmaras com SAPL no ar)</label>
+        <select id="trocar-casa" required>
+          <option value="" disabled selected>Escolha a nova cidade…</option>
+        </select>
+        <button type="submit" class="botao botao-primario">Salvar cidade</button>
+      </form>
+
+      <form id="form-trocar-senha" class="form-conta" hidden>
+        <h3>Trocar senha</h3>
+        <input type="password" id="senha-atual" placeholder="Senha atual" autocomplete="current-password">
+        <input type="password" id="senha-nova" placeholder="Nova senha (mínimo 6 caracteres)" autocomplete="new-password">
+        <button type="submit" class="botao botao-primario">Salvar senha</button>
+      </form>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

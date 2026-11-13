@@ -56,6 +56,17 @@ public class Seguidos {
         }
     }
 
+    /** Deixa de seguir todos — usado quando a conta troca de cidade. */
+    public static synchronized int limparSeguidos(int usuarioId) {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "DELETE FROM seguimento WHERE usuario_id = ?")) {
+            ps.setInt(1, usuarioId);
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao limpar seguidos: " + e.getMessage(), e);
+        }
+    }
+
     public static synchronized List<Seguido> listarSeguidos(int usuarioId) {
         String sql = "SELECT s.vereador_sapl_id, v.nome, v.foto, v.partido, s.criado_em "
                 + "FROM seguimento s LEFT JOIN vereador_local v ON v.id_sapl = s.vereador_sapl_id "

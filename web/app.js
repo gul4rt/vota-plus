@@ -88,7 +88,7 @@ function criarAvatar(foto, nome, classe) {
 
 const navUsuario = document.getElementById('nav-usuario');
 let usuarioLogadoNome = null;
-let usuarioCasa = null; // {id, nome, uf, url} da casa do usuário (null = padrão)
+let usuarioCasa = null; // {id, nome, uf, url} da casa do usuário (null = sem cidade)
 const botaoEntrar = document.getElementById('botao-entrar');
 const botaoSair = document.getElementById('botao-sair');
 const fundoModal = document.getElementById('fundo-modal');
@@ -96,9 +96,13 @@ const botaoFecharModal = document.getElementById('botao-fechar-modal');
 const modalStatus = document.getElementById('modal-status');
 const formEntrar = document.getElementById('form-entrar');
 const formRegistrar = document.getElementById('form-registrar');
+const menuContaLista = document.getElementById('menu-conta-lista');
+const formTrocarCidade = document.getElementById('form-trocar-cidade');
+const formTrocarSenha = document.getElementById('form-trocar-senha');
 
 if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
-    && formEntrar && formRegistrar) {
+    && formEntrar && formRegistrar && menuContaLista
+    && formTrocarCidade && formTrocarSenha) {
   botaoEntrar.addEventListener('click', () => abrirModal(false));
   botaoFecharModal.addEventListener('click', fecharModal);
   fundoModal.addEventListener('click', (e) => {
@@ -141,21 +145,86 @@ if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
       mostrarToast('Sessão encerrada.');
     }
   });
+
+  // menu da conta logada (abaixo do nome na navbar)
+  navUsuario.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menuContaLista.hidden = !menuContaLista.hidden;
+  });
+  document.addEventListener('click', (e) => {
+    if (!menuContaLista.hidden && !e.target.closest('.menu-conta')) {
+      menuContaLista.hidden = true;
+    }
+  });
+  document.getElementById('item-trocar-cidade').addEventListener('click', () => {
+    menuContaLista.hidden = true;
+    abrirModal('cidade');
+  });
+  document.getElementById('item-trocar-senha').addEventListener('click', () => {
+    menuContaLista.hidden = true;
+    abrirModal('senha');
+  });
+
+  formTrocarCidade.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const casaSelecionada = document.getElementById('trocar-casa').value;
+    if (!casaSelecionada) {
+      definirModalStatus('Escolha a nova cidade.', true);
+      return;
+    }
+    definirModalStatus('Salvando...', false);
+    try {
+      const resposta = await fetch('/api/eu/cidade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ casaId: parseInt(casaSelecionada, 10) }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Erro ao trocar cidade');
+      fecharModal();
+      atualizarNav(dados.nome, dados.casa);
+      mostrarToast('Cidade atualizada! A timeline muda com você.');
+    } catch (erro) {
+      definirModalStatus('Erro: ' + erro.message, true);
+    }
+  });
+
+  formTrocarSenha.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const senhaAtual = document.getElementById('senha-atual').value;
+    const novaSenha = document.getElementById('senha-nova').value;
+    definirModalStatus('Salvando...', false);
+    try {
+      const resposta = await fetch('/api/eu/senha', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senhaAtual, novaSenha }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Erro ao trocar senha');
+      fecharModal();
+      mostrarToast('Senha atualizada!');
+    } catch (erro) {
+      definirModalStatus('Erro: ' + erro.message, true);
+    }
+  });
 }
 
 async function buscarCasas() {
   const menu = document.getElementById('registrar-casa');
   if (!menu) return;
+  const menuTroca = document.getElementById('trocar-casa');
   try {
     const resposta = await fetch('/api/casas?q=');
     if (!resposta.ok) return;
     const dados = await resposta.json();
-    // preserva a opção padrão; adiciona as casas vivas em ordem alfabética
+    // preserva as opções padrão; adiciona as casas vivas em ordem alfabética
     for (const casa of dados) {
       const op = document.createElement('option');
       op.value = casa.id;
       op.textContent = casa.nome + ' (' + casa.uf + ')';
-      menu.appendChild(op);
+      menu.appendChild(op.cloneNode(true));
+      if (menuTroca) menuTroca.appendChild(op);
     }
   } catch {
     /* menu é opcional; falha não bloqueia o cadastro */
@@ -198,10 +267,19 @@ async function submeterConta(url, corpo) {
   }
 }
 
-function abrirModal() {
+/** Abre o modal no modo pedido: 'conta' (anônimo), 'cidade' ou 'senha' (logado). */
+function abrirModal(modo) {
+  const logado = !!usuarioLogadoNome;
+  formEntrar.hidden = logado;
+  formRegistrar.hidden = logado;
+  formTrocarCidade.hidden = !(logado && modo === 'cidade');
+  formTrocarSenha.hidden = !(logado && modo === 'senha');
   fundoModal.hidden = false;
   modalStatus.textContent = '';
-  document.getElementById('entrar-nome').focus();
+  const alvo = modo === 'cidade' ? document.getElementById('trocar-casa')
+    : modo === 'senha' ? document.getElementById('senha-atual')
+      : document.getElementById('entrar-nome');
+  if (alvo) alvo.focus();
 }
 
 function fecharModal() {
@@ -221,17 +299,50 @@ function atualizarNav(nome, casa) {
   botaoEntrar.hidden = logado;
   botaoSair.hidden = !logado;
   navUsuario.hidden = !logado;
+  // a timeline é área de conta: o link só existe para quem está autenticado
+  const linkTimeline = document.querySelector('.nav-links a[href="timeline.html"]');
+  if (linkTimeline) linkTimeline.hidden = !logado;
+  if (menuContaLista) menuContaLista.hidden = true;
   if (logado) {
     navUsuario.textContent = '';
-    const rotulo = document.createElement('span');
-    rotulo.textContent = 'Olá, ';
+    // ícone de usuário + nome (clica e abre o card da conta)
+    const ICONE_USUARIO =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>' +
+      '<circle cx="12" cy="7" r="4"></circle></svg>';
+    navUsuario.innerHTML = ICONE_USUARIO; // conteúdo estático, sem dado externo
     const forte = document.createElement('strong');
     forte.textContent = nome;
-    navUsuario.appendChild(rotulo);
     navUsuario.appendChild(forte);
+    document.getElementById('menu-conta-nome').textContent = nome;
+    document.getElementById('menu-conta-cidade').textContent =
+      casa ? casa.nome + ' · ' + casa.uf : 'Sem cidade definida';
   }
   recarregarSeguidos();
   recarregarTimeline();
+  atualizarBloqueioConsulta();
+}
+
+/* Consulta exige login: sem conta não há casa definida, e a casa padrão
+   deixou de ser o rosto do site. Esconde a busca, mostra a caixa com CTA. */
+function atualizarBloqueioConsulta() {
+  const caixa = document.getElementById('bloqueio-consulta');
+  if (!caixa) return; // página sem consulta
+  const anonimo = !usuarioLogadoNome;
+  caixa.hidden = !anonimo;
+  document.getElementById('form-busca').hidden = anonimo;
+  document.getElementById('status').hidden = anonimo;
+  if (anonimo) {
+    document.getElementById('lista-vereadores').innerHTML = '';
+    document.getElementById('carregando').hidden = true;
+    // deep-link ?id= aberto sem conta não tem de onde virar detalhe
+    if (estadoDetalhe && !estadoDetalhe.hidden) {
+      estadoDetalhe.hidden = true;
+      estadoBusca.hidden = false;
+      history.replaceState(null, '', 'consulta.html');
+    }
+  }
 }
 
 /* ============================================================
@@ -251,6 +362,12 @@ if (estadoBusca && estadoDetalhe && campoNome) {
   document.getElementById('botao-voltar').addEventListener('click', () => {
     mostrarEstadoBusca();
   });
+
+  // CTAs da caixa de bloqueio abrem o mesmo modal de conta
+  const botaoBloqueioEntrar = document.getElementById('botao-bloqueio-entrar');
+  const botaoBloqueioCriar = document.getElementById('botao-bloqueio-criar');
+  if (botaoBloqueioEntrar) botaoBloqueioEntrar.addEventListener('click', () => abrirModal());
+  if (botaoBloqueioCriar) botaoBloqueioCriar.addEventListener('click', () => abrirModal());
 
   document.getElementById('filtro-ano').addEventListener('change', () => renderProjetos());
   document.getElementById('filtro-tipo').addEventListener('change', () => renderProjetos());
@@ -385,8 +502,9 @@ function preencherDetalhe(v) {
   document.getElementById('vereador-nome').textContent = v.nome;
   const partes = [];
   if (v.partido) partes.push(v.partido);
-  const nomeCasa = v.casa && v.casa.nome ? v.casa.nome : 'Nova Friburgo';
-  partes.push('Vereador(a)', 'Câmara Municipal de ' + nomeCasa);
+  const nomeCasa = v.casa && v.casa.nome;
+  partes.push('Vereador(a)');
+  if (nomeCasa) partes.push('Câmara Municipal de ' + nomeCasa);
   if (v.mandato) partes.push('Mandato ' + v.mandato);
   document.getElementById('vereador-meta').textContent = partes.join(' · ');
 
@@ -991,7 +1109,8 @@ async function recarregarTimeline() {
 
 async function carregarTimeline(mais) {
   const pagina = paginaTimeline + 1;
-  statusTimeline.textContent = 'Carregando...';
+  // sem texto de "carregando": o skeleton comunica — e o status vazio não
+  // empurra os cartões (mantém a caixa Seguindo alinhada com o 1º cartão)
   botaoMais.disabled = true;
   if (!mais) {
     document.getElementById('skeleton-feed').hidden = false;
@@ -1155,12 +1274,12 @@ async function deseguir(seguido, item) {
 
 /* ===== Cartões compartilhados ===== */
 
-/** URL base do SAPL da casa do usuário (ou da casa padrão). */
+/** URL base do SAPL da casa do usuário (null se a conta não tem cidade). */
 function urlSaplDaCasa() {
   if (usuarioCasa && usuarioCasa.url) {
     return usuarioCasa.url.replace(/\/+$/, '');
   }
-  return 'https://sapl.novafriburgo.rj.leg.br';
+  return null; // conta sem cidade (cadastro antigo) — sem link para montar
 }
 
 /** Linha de ações de um projeto: selo de status (+ IA/copiar no feed). */
@@ -1183,7 +1302,12 @@ function criarAcoesProjeto(p, comIa) {
     botaoCopiar.textContent = 'Copiar link';
     botaoCopiar.title = 'Copia o link do projeto no SAPL';
     botaoCopiar.addEventListener('click', async () => {
-      const link = urlSaplDaCasa() + '/materia/' + p.idSapl;
+      const base = urlSaplDaCasa();
+      if (!base) {
+        mostrarToast('Defina a sua cidade no cadastro para montar o link.');
+        return;
+      }
+      const link = base + '/materia/' + p.idSapl;
       try {
         await navigator.clipboard.writeText(link);
         mostrarToast('Link copiado: ' + truncar(link, 40));
@@ -1279,19 +1403,21 @@ function criarCartaoPost(p) {
 function montarPromptIA(p) {
   // a cidade certa é a do VEREADOR do projeto, não a do usuário logado:
   // no detalhe vem de v.casa (/api/vereador); no feed, cai para a casa do
-  // usuário e por fim para a casa padrão (o feed ainda não traz a casa do autor)
+  // usuário (o feed ainda não traz a casa do autor); sem cidade nenhuma,
+  // o prompt fica genérico em vez de citar cidade errada
   const casaVereador = vereadorAtual && vereadorAtual.casa && vereadorAtual.casa.nome;
-  const cidade = casaVereador ||
-    (usuarioCasa && usuarioCasa.nome) || 'Nova Friburgo';
+  const cidade = casaVereador || (usuarioCasa && usuarioCasa.nome) || null;
   // no detalhe da consulta o projeto não vem com autor — usa o vereador da página
   const autor = p.autor || (vereadorAtual && vereadorAtual.nome) || 'o vereador';
   const quando = p.data ? ', apresentado em ' + dataRelativa(p.data).completa : '';
   const situacao = p.emTramitacao ? 'em tramitação' : 'finalizado';
+  const onde = cidade ? ' da Câmara Municipal de ' + cidade : ' de uma câmara municipal';
   const prompt =
     'Explique em linguagem simples o projeto legislativo ' + p.tipo + ' nº ' + p.numero +
-    '/' + p.ano + ' da Câmara Municipal de ' + cidade + ', de autoria de ' + autor +
+    '/' + p.ano + onde + ', de autoria de ' + autor +
     quando + ', atualmente ' + situacao + '. Ementa: "' + truncar(p.ementa, 500) +
-    '". Explique o que o projeto propõe e o possível impacto para o cidadão de ' + cidade + '.';
+    '". Explique o que o projeto propõe e o possível impacto para o cidadão' +
+    (cidade ? ' de ' + cidade : '') + '.';
   return truncar(prompt, 1500);
 }
 

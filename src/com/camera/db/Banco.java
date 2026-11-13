@@ -173,17 +173,6 @@ public class Banco {
                 inserirCasa(partes[0], partes[1], partes[2], partes[3].equals("1"));
                 carregadas++;
             }
-            // a casa padrão nunca fica de fora do menu, mesmo com CSV desatualizado
-            try (var ps = conexao.prepareStatement(
-                    "UPDATE casa_legislativa SET ativa = 1 "
-                            + "WHERE REPLACE(RTRIM(url_sapl, '/'), 'https://', '') = ? "
-                            + "OR REPLACE(RTRIM(url_sapl, '/'), 'http://', '') = ?")) {
-                String padrao = Casas.URL_CASA_PADRAO
-                        .replace("https://", "").replace("http://", "");
-                ps.setString(1, padrao);
-                ps.setString(2, padrao);
-                ps.executeUpdate();
-            }
             conexao.commit();
         } catch (SQLException e) {
             conexao.rollback();

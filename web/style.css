@@ -1034,3 +1034,117 @@ a { color: var(--acento); }
 @media (max-width: 640px) {
   .grade-2 { grid-template-columns: 1fr; }
 }
+
+/* status do feed: sem texto não ocupa linha — mantém Seguindo alinhado
+   com o 1º cartão sem abrir buraco sob o título "Timeline" */
+#status-timeline { margin: 0; min-height: 0; }
+#status-timeline:not(:empty) { margin: 0 0 10px; }
+
+/* caixa de bloqueio da consulta (anônimo) */
+.caixa-bloqueio { text-align: center; padding: 28px 22px; }
+.caixa-bloqueio p:first-child { margin: 0 0 8px; }
+.acoes-bloqueio {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+/* navbar sem transbordar em 390px (o botão Entrar cortava na borda) */
+@media (max-width: 640px) {
+  .nav-conteudo { gap: 8px; }
+  .marca { font-size: 1.15rem; }
+  .nav-links { gap: 0; }
+  .nav-links a { padding: 6px 6px; font-size: 0.82rem; }
+  .nav-direita { gap: 6px; }
+  .nav-conta { gap: 6px; }
+  .nav-conta .botao { padding: 7px 10px; font-size: 0.82rem; }
+  .botao-tema { padding: 6px 8px; }
+}
+
+/* menu da conta logada (abaixo do nome na navbar) */
+.menu-conta { position: relative; }
+button.nav-usuario {
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+button.nav-usuario:hover { background: var(--superficie-suave); }
+.menu-conta-lista {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 170px;
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  box-shadow: var(--sombra);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  z-index: 30;
+}
+.menu-conta-lista button {
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--texto);
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.menu-conta-lista button:hover { background: var(--superficie-suave); }
+
+/* separador entre formulários do modal só existe entre formulários visíveis */
+.form-conta[hidden] + .form-conta { border-top: none; padding-top: 6px; }
+
+/* aviso de troca de cidade (limpa os seguidos) */
+.aviso-troca-cidade {
+  background: var(--superficie-suave);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  color: var(--texto-suave);
+  margin: 0;
+}
+
+/* card do menu de conta: nome + cidade atual + ações */
+.menu-conta-cabecalho {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--borda);
+  margin-bottom: 6px;
+}
+.menu-conta-nome { font-weight: 700; color: var(--texto); font-size: 0.92rem; }
+.menu-conta-cidade { font-size: 0.78rem; color: var(--texto-suave); }
+
+/* botão "ícone + nome" na navbar */
+button.nav-usuario {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+button.nav-usuario svg { width: 16px; height: 16px; }
+
+/* modal compacto: o respiro triplo (margin + padding + gap) abria buracos
+   entre o título e os campos */
+.form-conta { margin-top: 14px; padding-top: 14px; gap: 8px; }
+.form-conta h3 { margin: 0; }
+.form-conta[hidden] + .form-conta { padding-top: 14px; }
+
+/* compactação REAL do modal: os <p> dentro dos formulários tinham margem
+   padrão de navegador (1em por lado) e o #modal-status vazio ocupava uma
+   linha inteira — era isso que abria o espaçadasso entre os blocos */
+.modal .form-conta p { margin: 0; }
+.modal h2 { margin-bottom: 0; }
+#modal-status { margin: 0; min-height: 0; }
+#modal-status:not(:empty) { margin: 0 0 8px; }
+.form-conta { margin-top: 12px; padding-top: 12px; gap: 10px; }
