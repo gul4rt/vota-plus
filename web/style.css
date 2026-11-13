@@ -1014,3 +1014,17 @@ a { color: var(--acento); }
   .grade-estatisticas { grid-template-columns: 1fr; }
   .linha-barra-grafico { grid-template-columns: 48px 1fr 32px; }
 }
+
+/* tipos de matéria recolhidos na consulta (conteúdo educativo, não a tarefa) */
+.caixa-tipos { margin-top: 10px; }
+.caixa-tipos summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--acento);
+}
+.caixa-tipos[open] summary { margin-bottom: 10px; }
+
+/* quadro "o que faz um vereador" no estado de busca da consulta */
+.cartao-funcoes ul { margin: 12px 0 0; padding-left: 20px; }
+.cartao-funcoes li { margin: 6px 0; }
+.cartao-funcoes h2 { margin: 0; }

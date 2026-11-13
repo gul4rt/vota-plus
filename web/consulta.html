@@ -47,23 +47,30 @@
     <section id="estado-busca" class="secao">
       <h1>Vereadores</h1>
 
-      <div class="cartao cartao-ajuda">
-        <h2>Como pesquisar</h2>
-        <ol>
-          <li>Digite o nome (ou parte do nome) do vereador e clique em <strong>Buscar</strong>.</li>
-          <li>Se aparecer mais de um resultado, clique no vereador correto na lista.</li>
-          <li>Veja a atuação do vereador e a timeline dos projetos apresentados.</li>
-        </ol>
-      </div>
-
       <form id="form-busca" class="form-busca">
-        <input type="text" id="campo-nome" placeholder="Ex.: Angelo, Alda, Adalberto…" autocomplete="off">
+        <input type="text" id="campo-nome" placeholder="Digite o nome do vereador… Ex.: Angelo, Alda, Adalberto" autocomplete="off">
         <button type="submit" id="botao-buscar" class="botao botao-primario">Buscar</button>
       </form>
 
       <p id="status" class="status">Digite o nome de um vereador e clique em Buscar.</p>
       <div id="carregando" class="carregando" hidden><span class="spinner"></span></div>
       <div id="lista-vereadores" class="lista-vereadores"></div>
+
+      <!-- contexto mínimo na busca: o que o cargo faz (não é manual de uso).
+           Dentro do estado-busca: some junto quando o detalhe abre -->
+      <div class="cartao cartao-funcoes">
+        <h2>O que faz um vereador?</h2>
+        <p class="texto-suave">É o parlamentar do município — o elo entre os bairros e a
+          prefeitura. Na prática, o trabalho tem três frentes:</p>
+        <ul>
+          <li><strong>Legislar:</strong> propõe e vota os projetos que viram as leis da cidade —
+            do transporte ao uso do solo urbano.</li>
+          <li><strong>Fiscalizar:</strong> acompanha as contas e as ações da prefeitura e pode
+            abrir investigações.</li>
+          <li><strong>Representar:</strong> leva ao plenário as demandas dos moradores que o
+            elegeram.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Estado 2: detalhe do vereador -->
@@ -150,38 +157,39 @@
       <div id="erro-projetos"></div>
 
       <p id="nota-fonte" class="nota-fonte"></p>
-    </section>
 
-    <section class="secao">
-      <h2>Tipos de matéria</h2>
-      <p class="texto-suave">A consulta reúne projetos destes cinco tipos:</p>
-      <div class="grade grade-3">
-        <div class="cartao cartao-tipo">
-          <span class="sigla">PLO</span>
-          <h3>Projeto de Lei Ordinária</h3>
-          <p>Lei comum do município, aprovada por maioria simples.</p>
+      <!-- as siglas só fazem sentido depois de ver os projetos -->
+      <details class="caixa-tipos">
+        <summary>O que significam PLO, PLC, PDL…? (tipos de matéria)</summary>
+        <p class="texto-suave">A consulta reúne projetos destes cinco tipos:</p>
+        <div class="grade grade-3">
+          <div class="cartao cartao-tipo">
+            <span class="sigla">PLO</span>
+            <h3>Projeto de Lei Ordinária</h3>
+            <p>Lei comum do município, aprovada por maioria simples.</p>
+          </div>
+          <div class="cartao cartao-tipo">
+            <span class="sigla">PLC</span>
+            <h3>Projeto de Lei Complementar</h3>
+            <p>Lei sobre temas que a Lei Orgânica manda regulamentar com mais rigor, exigindo quórum maior.</p>
+          </div>
+          <div class="cartao cartao-tipo">
+            <span class="sigla">PDL</span>
+            <h3>Projeto de Decreto Legislativo</h3>
+            <p>Trata de assuntos de competência exclusiva da Câmara, sem sanção do prefeito (por exemplo, títulos honoríficos).</p>
+          </div>
+          <div class="cartao cartao-tipo">
+            <span class="sigla">PRL</span>
+            <h3>Projeto de Resolução Legislativa</h3>
+            <p>Trata de assuntos internos da Câmara, como regimento e organização.</p>
+          </div>
+          <div class="cartao cartao-tipo">
+            <span class="sigla">PEMLO</span>
+            <h3>Proposta de Emenda à Lei Orgânica</h3>
+            <p>Altera a Lei Orgânica do município, que funciona como a “constituição” local, com quórum qualificado.</p>
+          </div>
         </div>
-        <div class="cartao cartao-tipo">
-          <span class="sigla">PLC</span>
-          <h3>Projeto de Lei Complementar</h3>
-          <p>Lei sobre temas que a Lei Orgânica manda regulamentar com mais rigor, exigindo quórum maior.</p>
-        </div>
-        <div class="cartao cartao-tipo">
-          <span class="sigla">PDL</span>
-          <h3>Projeto de Decreto Legislativo</h3>
-          <p>Trata de assuntos de competência exclusiva da Câmara, sem sanção do prefeito (por exemplo, títulos honoríficos).</p>
-        </div>
-        <div class="cartao cartao-tipo">
-          <span class="sigla">PRL</span>
-          <h3>Projeto de Resolução Legislativa</h3>
-          <p>Trata de assuntos internos da Câmara, como regimento e organização.</p>
-        </div>
-        <div class="cartao cartao-tipo">
-          <span class="sigla">PEMLO</span>
-          <h3>Proposta de Emenda à Lei Orgânica</h3>
-          <p>Altera a Lei Orgânica do município, que funciona como a “constituição” local, com quórum qualificado.</p>
-        </div>
-      </div>
+      </details>
     </section>
   </main>
 
