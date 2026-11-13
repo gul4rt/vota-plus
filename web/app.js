@@ -382,7 +382,8 @@ function preencherDetalhe(v) {
   document.getElementById('vereador-nome').textContent = v.nome;
   const partes = [];
   if (v.partido) partes.push(v.partido);
-  partes.push('Vereador(a)', 'Câmara Municipal de Nova Friburgo');
+  const nomeCasa = v.casa && v.casa.nome ? v.casa.nome : 'Nova Friburgo';
+  partes.push('Vereador(a)', 'Câmara Municipal de ' + nomeCasa);
   if (v.mandato) partes.push('Mandato ' + v.mandato);
   document.getElementById('vereador-meta').textContent = partes.join(' · ');
 

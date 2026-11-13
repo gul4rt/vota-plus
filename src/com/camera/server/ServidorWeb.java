@@ -140,6 +140,9 @@ public class ServidorWeb {
             obj.addProperty("telefone", vereador.getTelefone() != null ? vereador.getTelefone() : "");
             obj.addProperty("biografia", vereador.getBiografia() != null ? vereador.getBiografia() : "");
             obj.addProperty("mandato", vereador.getMandato() != null ? vereador.getMandato() : "");
+            // casa do vereador = casa ativa da requisição (as buscas sempre passam
+            // por saplDaRequisicao) — o front usa pra montar o meta do detalhe
+            obj.add("casa", jsonCasa(casaAtiva(troca)));
             responderJson(troca, 200, gson.toJson(obj));
         } catch (SaplClient.SaplApiException e) {
             responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());
