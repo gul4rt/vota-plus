@@ -1028,3 +1028,9 @@ a { color: var(--acento); }
 .cartao-funcoes ul { margin: 12px 0 0; padding-left: 20px; }
 .cartao-funcoes li { margin: 6px 0; }
 .cartao-funcoes h2 { margin: 0; }
+
+/* dois cartões lado a lado (index: o que é / de onde vêm os dados) */
+.grade-2 { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 640px) {
+  .grade-2 { grid-template-columns: 1fr; }
+}
