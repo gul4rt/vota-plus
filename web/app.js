@@ -403,7 +403,8 @@ function preencherDetalhe(v) {
     placeholder.textContent = (v.nome || '?').charAt(0).toUpperCase();
   }
 
-  // infos (só o que vier da API)
+  // infos: só contato — partido e mandato já estão na linha-meta acima,
+  // repetir as duas na mesma tela era ruído (dedup, nov/2026)
   const info = document.getElementById('vereador-info');
   info.innerHTML = '';
   const dado = (rotulo, valor) => {
@@ -419,8 +420,6 @@ function preencherDetalhe(v) {
   };
   dado('E-mail', v.email);
   dado('Telefone', v.telefone);
-  dado('Partido', v.partido);
-  dado('Mandato', v.mandato);
   info.hidden = info.children.length === 0;
 
   const biografiaCaixa = document.getElementById('biografia-caixa');
@@ -1020,9 +1019,11 @@ async function carregarTimeline(mais) {
           '<a href="consulta.html">Encontre vereadores</a> para seguir e montar sua timeline.</div>'
         : '<div class="caixa-vazio">Entre na sua conta para ver a timeline.</div>';
     } else {
+      // contador ("Exibindo 20 projeto(s)") era ruído de engenheiro; o único
+      // contexto que ajuda é saber de quem é o feed quando está filtrado
       statusTimeline.textContent = filtroAutor
-        ? 'Exibindo projetos de ' + filtroAutor.nome + ' (' + feedEl.children.length + ').'
-        : 'Exibindo ' + feedEl.children.length + ' projeto(s).';
+        ? 'Projetos de ' + filtroAutor.nome + '.'
+        : '';
     }
     botaoMais.hidden = !dados.temMais;
   } catch (erro) {
