@@ -993,7 +993,10 @@ function renderBarrasHorizontais(porMapa, caixaId, tabelaId,
     const rotulo = document.createElement('span');
     rotulo.className = 'rotulo-barra-grafico';
     rotulo.textContent = chave;
-    rotulo.title = chave; // nomes truncados por ellipsis continuam consultáveis
+    // nomes truncados por ellipsis continuam consultáveis; sigla ganha a
+    // explicação do box de tipos (mapa só tem as 5 siglas — nome de
+    // vereador sai sem sufixo)
+    rotulo.title = descricaoDaSigla(chave) || chave;
 
     const trilho = document.createElement('span');
     trilho.className = 'trilho-barra-grafico';
@@ -1461,6 +1464,22 @@ async function deseguir(seguido, item) {
 
 /* ===== Cartões compartilhados ===== */
 
+/* O que cada sigla significa — MESMOS textos do box "O que significam
+   PLO, PLC, PDL…?" no fim do detalhe (consulta.html). Usados só em tooltip
+   (title) onde a sigla aparece desacompanhada: título do post no feed e
+   gráfico por tipo do Insights. A explicação completa continua no box. */
+const SIGLAS_DESCRICAO = {
+  'PLO': 'Projeto de Lei Ordinária — lei comum do município, aprovada por maioria simples.',
+  'PLC': 'Projeto de Lei Complementar — regula temas que a Lei Orgânica manda tratar com mais rigor, exigindo quórum maior.',
+  'PDL': 'Projeto de Decreto Legislativo — assuntos de competência exclusiva da Câmara, sem sanção do prefeito (ex.: títulos honoríficos).',
+  'PRL': 'Projeto de Resolução Legislativa — assuntos internos da Câmara, como regimento e organização.',
+  'PEMLO': 'Proposta de Emenda à Lei Orgânica — altera a "constituição" do município, com quórum qualificado.',
+};
+
+function descricaoDaSigla(sigla) {
+  return SIGLAS_DESCRICAO[sigla] || null;
+}
+
 /** Linha de ações de um projeto: selo de status (+ IA/copiar no feed). */
 function criarAcoesProjeto(p, comIa) {
   const acoes = document.createElement('div');
@@ -1567,6 +1586,8 @@ function criarCartaoPost(p) {
   const titulo = document.createElement('h3');
   titulo.className = 'post-titulo';
   titulo.textContent = p.tipo + ' nº ' + p.numero + '/' + p.ano;
+  const descricao = descricaoDaSigla(p.tipo);
+  if (descricao) titulo.title = descricao; // sigla sem jargão no feed
   cartao.appendChild(titulo);
 
   const ementa = document.createElement('p');
