@@ -67,6 +67,32 @@ public class Seguidos {
         }
     }
 
+    /**
+     * Ids de parlamentar seguidos por alguém NA casa dada (autor_id do espelho
+     * = id do parlamentar, simplificação documentada). Alimenta o filtro local
+     * do sync incremental — uma query serve todos os usuários da casa.
+     */
+    public static synchronized List<Integer> idsSeguidosDaCasa(int casaId) {
+        String sql = """
+                SELECT DISTINCT s.vereador_sapl_id
+                FROM seguimento s
+                JOIN vereador_local v ON v.id_sapl = s.vereador_sapl_id
+                WHERE v.casa_id = ?
+                """;
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(sql)) {
+            ps.setInt(1, casaId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Integer> ids = new ArrayList<>();
+                while (rs.next()) {
+                    ids.add(rs.getInt(1));
+                }
+                return ids;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao listar seguidos da casa: " + e.getMessage(), e);
+        }
+    }
+
     public static synchronized List<Seguido> listarSeguidos(int usuarioId) {
         String sql = "SELECT s.vereador_sapl_id, v.nome, v.foto, v.partido, s.criado_em "
                 + "FROM seguimento s LEFT JOIN vereador_local v ON v.id_sapl = s.vereador_sapl_id "
@@ -96,6 +122,16 @@ public class Seguidos {
      */
     public static synchronized void espelharProjetos(Vereador vereador,
                                                      List<Projeto> projetos, int casaId) {
+        espelharProjetosDoAutor(vereador.getId(), projetos, casaId);
+    }
+
+    /**
+     * Mesmo espelho, mas com o autor explícito (id do PARLAMENTAR — convenção
+     * do autor_id). Usado pelo sync incremental, que parte das matérias novas
+     * da casa e só depois descobre de quem elas são — não tem objeto Vereador.
+     */
+    public static synchronized void espelharProjetosDoAutor(int autorId,
+                                                            List<Projeto> projetos, int casaId) {
         Connection c = Banco.conexao();
         try {
             c.setAutoCommit(false);
@@ -121,7 +157,7 @@ public class Seguidos {
                     ps.setString(5, p.getData() != null ? p.getData().toString() : null);
                     ps.setString(6, p.getDescricao());
                     ps.setInt(7, p.isEmTramitacao() ? 1 : 0);
-                    ps.setInt(8, vereador.getId());
+                    ps.setInt(8, autorId);
                     ps.setInt(9, casaId);
                     ps.addBatch();
                 }

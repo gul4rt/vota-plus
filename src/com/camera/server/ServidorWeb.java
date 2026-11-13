@@ -66,12 +66,16 @@ public class ServidorWeb {
         servidor.createContext("/api/timeline", app::responderTimeline);
         servidor.createContext("/api/eu/senha", app::responderTrocarSenha);
         servidor.createContext("/api/eu/cidade", app::responderTrocarCidade);
-        // Pool de threads: a busca de projetos pode demorar (várias páginas da API)
+        // Pool de threads da API: a busca de projetos pode demorar (várias
+        // páginas da API) — 4 threads bastam porque o SAPL é o gargalo real.
         servidor.setExecutor(Executors.newFixedThreadPool(4));
         servidor.start();
         System.out.println("Servidor rodando em http://localhost:" + PORTA);
         // Sem casa padrão: nada a aquecer no boot — o cadastro de cada conta
         // aquece o cache da cidade escolhida (e o SWR cuida do resto do dia).
+        // Timeline viva: daemon que refaz o espelho dos seguidos por casa,
+        // a cada 15 min, via filtro incremental data_apresentacao__gte.
+        SincronizadorEspelho.iniciar();
     }
 
     // === Rotas da API ===

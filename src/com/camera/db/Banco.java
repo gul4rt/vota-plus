@@ -138,6 +138,14 @@ public class Banco {
         } catch (SQLException jaExiste) {
             // coluna já existe: nada a fazer
         }
+        // Marca temporal do sync incremental do espelho (por casa — a query
+        // data_apresentacao__gte é da casa inteira, não do vereador). Ver
+        // SincronizadorEspelho.
+        try (Statement st = conexao.createStatement()) {
+            st.execute("ALTER TABLE casa_legislativa ADD COLUMN ultima_sync TEXT");
+        } catch (SQLException jaExiste) {
+            // coluna já existe: nada a fazer
+        }
     }
 
     // === Carga de casas (referência externa, do CSV da raiz) ===

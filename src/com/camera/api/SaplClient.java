@@ -165,6 +165,104 @@ public class SaplClient {
     }
 
     /**
+     * SYNC INCREMENTAL: matérias apresentadas DE UMA DATA pra cá, já casadas
+     * com os parlamentares seguidos da casa. É o caminho barato da timeline
+     * viva (ver SincronizadorEspelho): em vez de baixar todas as ~60 páginas
+     * do cache, usa o filtro VERIFICADO data_apresentacao__gte e traz só o
+     * que é novo — normalmente 0–2 páginas por ciclo. Não toca no cache de
+     * matérias (a janela é pequena demais para valer cache).
+     *
+     * Devolve um registro por (matéria nova × parlamentar seguido autore);
+     * coautoria entre dois seguidos rotula com o 1º autor que aparece no
+     * JSON — mesma semântica de "o último espelho ganha" do caminho completo.
+     */
+    public record MateriaNova(Projeto projeto, int parlamentarId) {
+    }
+
+    /** Teto de páginas do sync: janela de minutos nunca gera 1000 matérias. */
+    private static final int MAX_PAGINAS_SYNC = 10;
+
+    public List<MateriaNova> buscarMateriasDesde(LocalDate desde,
+                                                 List<Integer> parlamentaresSeguidos)
+            throws SaplApiException {
+        if (parlamentaresSeguidos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        if (cacheTiposProjeto == null) {
+            garantirTiposProjeto();
+        }
+        if (cacheParlamentarParaAutor == null) {
+            garantirAutores();
+        }
+        // parlamentar (o que está no banco) -> autor (o que vem no JSON)
+        Map<Integer, Integer> autorParaParlamentar = new HashMap<>();
+        for (int parlamentar : parlamentaresSeguidos) {
+            Integer autor = cacheParlamentarParaAutor.get(parlamentar);
+            if (autor != null) {
+                autorParaParlamentar.put(autor, parlamentar);
+            }
+        }
+        if (autorParaParlamentar.isEmpty()) {
+            return new ArrayList<>(); // nenhum seguido tem autor cadastrado
+        }
+        List<Integer> tiposConsultados = idsTiposConsultados();
+        if (tiposConsultados.isEmpty()) {
+            return new ArrayList<>();
+        }
+        StringBuilder ids = new StringBuilder();
+        for (int i = 0; i < tiposConsultados.size(); i++) {
+            if (i > 0) ids.append(',');
+            ids.append(tiposConsultados.get(i));
+        }
+
+        List<MateriaNova> novas = new ArrayList<>();
+        int pagina = 1;
+        while (pagina <= MAX_PAGINAS_SYNC) {
+            String url = baseUrl + "/materia/materialegislativa/?tipo__in=" + ids
+                    + "&data_apresentacao__gte=" + desde
+                    + "&page_size=100&page=" + pagina;
+            JsonObject resposta;
+            try {
+                resposta = fazerRequisicao(url);
+            } catch (SaplApiException e) {
+                // mesmo tratamento da carga completa: 404 além do fim é fim
+                if (e.getMessage() != null && e.getMessage().contains("404")) {
+                    break;
+                }
+                throw e;
+            }
+            JsonArray resultados = resposta.getAsJsonArray("results");
+            if (resultados == null || resultados.size() == 0) {
+                break;
+            }
+            for (JsonElement elem : resultados) {
+                JsonObject materia = elem.getAsJsonObject();
+                JsonArray autores = materia.getAsJsonArray("autores");
+                if (autores == null) {
+                    continue;
+                }
+                for (JsonElement autorElem : autores) {
+                    Integer parlamentar = autorParaParlamentar.get(autorElem.getAsInt());
+                    if (parlamentar == null) {
+                        continue;
+                    }
+                    Projeto projeto = converterParaProjeto(materia);
+                    if (projeto != null) {
+                        novas.add(new MateriaNova(projeto, parlamentar));
+                    }
+                    break;
+                }
+            }
+            JsonObject pagination = resposta.getAsJsonObject("pagination");
+            if (pagination == null || pagination.get("next_page").isJsonNull()) {
+                break;
+            }
+            pagina++;
+        }
+        return novas;
+    }
+
+    /**
      * Garante que o cache de matérias existe e não venceu (TTL de 30 min).
      * Descobertas testadas na API (nov/2026) que fazem o download caber em
      * ~60 requisições: `tipo__in=<ids>` filtra os tipos consultados numa
@@ -220,12 +318,7 @@ public class SaplClient {
                 garantirTiposProjeto();
             }
             // ids dos tipos consultados nesta instalação do SAPL
-            List<Integer> tiposConsultados = new ArrayList<>();
-            for (TipoProjeto tipo : cacheTiposProjeto.values()) {
-                if (SIGLAS_CONSULTA.contains(tipo.getSigla())) {
-                    tiposConsultados.add(tipo.getId());
-                }
-            }
+            List<Integer> tiposConsultados = idsTiposConsultados();
             if (tiposConsultados.isEmpty()) {
                 cacheMaterias = new ArrayList<>();
                 cacheMateriasEm = System.currentTimeMillis();
@@ -592,6 +685,21 @@ public class SaplClient {
             pagina++;
         }
         cacheTiposProjeto = tipos;
+    }
+
+    /**
+     * Ids dos tipos consultados nesta instalação (SIGLAS_CONSULTA). Os ids
+     * variam por instalação — vêm SEMPRE do cache de tipos, nunca hardcoded.
+     * Requer cacheTiposProjeto já carregado.
+     */
+    private List<Integer> idsTiposConsultados() {
+        List<Integer> ids = new ArrayList<>();
+        for (TipoProjeto tipo : cacheTiposProjeto.values()) {
+            if (SIGLAS_CONSULTA.contains(tipo.getSigla())) {
+                ids.add(tipo.getId());
+            }
+        }
+        return ids;
     }
 
     private Projeto converterParaProjeto(JsonObject materia) {
