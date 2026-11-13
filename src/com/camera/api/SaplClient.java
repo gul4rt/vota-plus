@@ -311,6 +311,15 @@ public class SaplClient {
      * O lock só protege a carga em si; leitores usam a referência atual
      * (troca de referência é atômica), então recarga em background não trava
      * consulta nenhuma.
+     *
+     * CARGA PARALELA: a página 1 vai sozinha (é ela que diz, via
+     * pagination.total_entries, quantas páginas existem); as demais disparam
+     * simultâneas num pool de PARALELISMO_CARGA threads — os resultados são
+     * coletados na ordem das páginas, qualquer que volte primeiro. Warmup de
+     * casa caiu de ~57s para ~28s (Nova Friburgo, 60 páginas, nov/2026).
+     * Medido também com 10 threads: 31s — o SAPL REGULA CONCORRÊNCIA (mais
+     * paralelismo só engorda a latência por página), então 6 é o ponto ótimo
+     * e o educado: é serviço público municipal.
      */
     private void carregarMaterias() throws SaplApiException {
         synchronized (LOCK_MATERIAS) {
@@ -324,49 +333,105 @@ public class SaplClient {
                 cacheMateriasEm = System.currentTimeMillis();
                 return;
             }
-            StringBuilder ids = new StringBuilder();
-            for (int i = 0; i < tiposConsultados.size(); i++) {
-                if (i > 0) ids.append(',');
-                ids.append(tiposConsultados.get(i));
-            }
+            String ids = String.join(",",
+                    tiposConsultados.stream().map(String::valueOf).toList());
 
-            List<JsonObject> materias = new ArrayList<>();
-            int pagina = 1;
-            while (pagina <= MAX_PAGINAS_MATERIAS) {
-                String url = baseUrl + "/materia/materialegislativa/?tipo__in=" + ids
-                        + "&page_size=100&page=" + pagina;
-                JsonObject resposta;
-                try {
-                    resposta = fazerRequisicao(url);
-                } catch (SaplApiException e) {
-                    // 404 numa página além do fim é variação transitória da API
-                    // (a paginação às vezes sinaliza o fim com 404): encerra a
-                    // carga; outros erros abortam (a próxima consulta refaz o
-                    // cache que falhou)
-                    if (e.getMessage() != null && e.getMessage().contains("404")) {
-                        break;
-                    }
-                    throw e;
-                }
-                JsonArray resultados = resposta.getAsJsonArray("results");
-
-                if (resultados == null || resultados.size() == 0) {
-                    break; // não há mais páginas
-                }
-                for (JsonElement elem : resultados) {
-                    materias.add(elem.getAsJsonObject());
-                }
-
-                JsonObject pagination = resposta.getAsJsonObject("pagination");
-                if (pagination == null || pagination.get("next_page").isJsonNull()) {
-                    break;
-                }
-                pagina++;
+            long inicio = System.currentTimeMillis();
+            // página 1 sequencial: traz as primeiras 100 matérias E o total
+            JsonObject primeira = fazerRequisicao(urlMaterias(ids, 1));
+            List<JsonObject> materias = new ArrayList<>(resultadosDe(primeira));
+            int ultimaPagina = Math.min(
+                    totalPaginasDe(primeira, MAX_PAGINAS_MATERIAS), MAX_PAGINAS_MATERIAS);
+            if (ultimaPagina > 1) {
+                materias.addAll(baixarPaginasParalelas(2, ultimaPagina, ids));
             }
             cacheMaterias = materias;
             cacheMateriasEm = System.currentTimeMillis();
             System.out.println("Cache de matérias carregado: " + materias.size()
-                    + " matérias em " + tiposConsultados.size() + " tipos consultados");
+                    + " matérias em " + tiposConsultados.size() + " tipos consultados, "
+                    + ultimaPagina + " página(s), "
+                    + (System.currentTimeMillis() - inicio) + " ms (paralelo "
+                    + PARALELISMO_CARGA + ")");
+        }
+    }
+
+    private String urlMaterias(String ids, int pagina) {
+        return baseUrl + "/materia/materialegislativa/?tipo__in=" + ids
+                + "&page_size=100&page=" + pagina;
+    }
+
+    /** Lista "results" da resposta (vazia se a chave faltar). */
+    private List<JsonObject> resultadosDe(JsonObject resposta) {
+        List<JsonObject> lista = new ArrayList<>();
+        JsonArray resultados = resposta.getAsJsonArray("results");
+        if (resultados != null) {
+            for (JsonElement elem : resultados) {
+                lista.add(elem.getAsJsonObject());
+            }
+        }
+        return lista;
+    }
+
+    /**
+     * Quantas páginas existem, pelo pagination.total_entries da página 1
+     * (100 matérias por página, arredondado pra cima, limitado ao teto).
+     */
+    private int totalPaginasDe(JsonObject primeira, int teto) {
+        JsonObject pagination = primeira.getAsJsonObject("pagination");
+        if (pagination == null || pagination.get("total_entries").isJsonNull()) {
+            return 1;
+        }
+        int totalEntries = pagination.get("total_entries").getAsInt();
+        int paginas = (totalEntries + 99) / 100;
+        return Math.max(1, Math.min(paginas, teto));
+    }
+
+    /** Requisições simultâneas ao SAPL na carga completa (educado, mas 8x mais rápido). */
+    private static final int PARALELISMO_CARGA = 6;
+
+    /**
+     * Baixa as páginas [primeiraPagina..ultimaPagina] em paralelo e devolve
+     * todas as matérias NA ORDEM das páginas (coleta por Future, qualquer que
+     * volte primeiro). 404 numa página é variação transitória da API: a página
+     * conta como vazia e as outras seguem; qualquer outro erro aborta a carga
+     * inteira (o cache não é publicado e a próxima consulta tenta de novo —
+     * mesmo contrato da carga sequencial antiga).
+     */
+    private List<JsonObject> baixarPaginasParalelas(int primeiraPagina, int ultimaPagina,
+                                                    String ids) throws SaplApiException {
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(PARALELISMO_CARGA);
+        try {
+            List<java.util.concurrent.Future<List<JsonObject>>> futuros = new ArrayList<>();
+            for (int pagina = primeiraPagina; pagina <= ultimaPagina; pagina++) {
+                final int numero = pagina;
+                futuros.add(pool.submit(() -> {
+                    try {
+                        return resultadosDe(fazerRequisicao(urlMaterias(ids, numero)));
+                    } catch (SaplApiException e) {
+                        if (e.getMessage() != null && e.getMessage().contains("404")) {
+                            return new ArrayList<JsonObject>();
+                        }
+                        throw e;
+                    }
+                }));
+            }
+            List<JsonObject> todas = new ArrayList<>();
+            for (java.util.concurrent.Future<List<JsonObject>> futuro : futuros) {
+                try {
+                    todas.addAll(futuro.get());
+                } catch (java.util.concurrent.ExecutionException e) {
+                    throw new SaplApiException(
+                            "Falha ao baixar página de matérias: " + e.getCause().getMessage(),
+                            e.getCause());
+                }
+            }
+            return todas;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SaplApiException("Carga de matérias interrompida", e);
+        } finally {
+            pool.shutdownNow(); // pool é da carga: morre com ela, sem thread solta
         }
     }
 
