@@ -146,6 +146,21 @@ if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
     }
   });
 
+  // "Sair" dentro do card do menu (aparece só no mobile — no desktop o
+  // logout é o botão de texto na navbar)
+  const itemSair = document.getElementById('item-sair');
+  if (itemSair) {
+    itemSair.addEventListener('click', async () => {
+      menuContaLista.hidden = true;
+      try {
+        await fetch('/api/logout', { method: 'POST' });
+      } finally {
+        atualizarNav(null, null);
+        mostrarToast('Sessão encerrada.');
+      }
+    });
+  }
+
   // menu da conta logada (abaixo do nome na navbar)
   navUsuario.addEventListener('click', (e) => {
     e.stopPropagation();

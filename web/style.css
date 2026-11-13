@@ -819,7 +819,13 @@ a { color: var(--acento); }
   .vereador-cabecalho { flex-direction: column; align-items: flex-start; }
   .vereador-acoes { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
   .nav-links a { padding: 6px 8px; font-size: 0.88rem; }
-  .nav-usuario { display: none; }
+  /* conta alcançável no celular: o botão fica SÓ o ícone (o card do menu
+     continua o mesmo do desktop) e o "Sair" de texto sai da navbar —
+     dentro do card, como item */
+  .nav-usuario strong { display: none; }
+  .nav-usuario { padding: 6px; }
+  #botao-sair { display: none; }
+  #item-sair { display: block; }
 }
 
 /* rótulo + select no modal (seletor de cidade) */
@@ -1099,6 +1105,11 @@ button.nav-usuario:hover { background: var(--superficie-suave); }
   cursor: pointer;
 }
 .menu-conta-lista button:hover { background: var(--superficie-suave); }
+
+/* "Sair" vive no card do menu; na navbar desktop ele é o botão de texto
+   — o item do card só aparece no mobile (ver media 640px), onde o botão
+   de texto some pra navbar não transbordar */
+#item-sair { display: none; }
 
 /* separador entre formulários do modal só existe entre formulários visíveis */
 .form-conta[hidden] + .form-conta { border-top: none; padding-top: 6px; }
