@@ -114,6 +114,33 @@ public class Seguidos {
 
     // === Espelho (cache) ===
 
+    /** Autor (id do parlamentar) e casa de um projeto espelhado. */
+    public record ProjetoEspelho(int autorId, int casaId) {
+    }
+
+    /**
+     * Onde um projeto mora no espelho — alimenta o link compartilhável
+     * (consulta.html?projeto=<idSapl>). Só cobre projetos já espelhados
+     * (vereador seguido por alguém em algum momento); o que falta cai no
+     * fallback do SAPL na rota.
+     */
+    public static synchronized ProjetoEspelho projetoNoEspelho(int idSapl) {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "SELECT autor_id, casa_id FROM projeto_local WHERE id_sapl = ?")) {
+            ps.setInt(1, idSapl);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int autor = rs.getInt(1);
+                boolean autorNulo = rs.wasNull();
+                return autorNulo ? null : new ProjetoEspelho(autor, rs.getInt(2));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Falha ao buscar projeto no espelho: " + e.getMessage(), e);
+        }
+    }
+
     /**
      * Espelha os projetos do vereador em projeto_local. Roda async, depois
      * que a resposta do POST /api/seguidos já voltou (a busca no SAPL é lenta:

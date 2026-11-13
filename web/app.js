@@ -401,6 +401,43 @@ if (estadoBusca && estadoDetalhe && campoNome) {
   if (idDaUrl && /^\d+$/.test(idDaUrl)) {
     abrirDetalhe(parseInt(idDaUrl, 10));
   }
+
+  // consulta.html?projeto=<idSapl>&casa=<casaId> abre o detalhe do autor
+  // destacando o projeto (link do botão "Copiar link")
+  const params = new URLSearchParams(location.search);
+  const projetoDaUrl = params.get('projeto');
+  const casaDaUrl = params.get('casa');
+  if (projetoDaUrl && /^\d+$/.test(projetoDaUrl)) {
+    const casaValida = casaDaUrl && /^\d+$/.test(casaDaUrl) ? casaDaUrl : '';
+    abrirProjetoCompartilhado(parseInt(projetoDaUrl, 10), casaValida);
+  }
+}
+
+let projetoDestacar = null; // idSapl do deep-link ?projeto= aguardando o render
+
+/** Resolve ?projeto= para o autor (espelho/fallback no servidor) e abre o detalhe. */
+async function abrirProjetoCompartilhado(idSapl, casaNoLink) {
+  try {
+    const resposta = await fetch('/api/projeto?idSapl=' + idSapl
+      + (casaNoLink ? '&casa=' + casaNoLink : ''));
+    const dados = await resposta.json();
+    if (!resposta.ok) throw new Error(dados.erro || 'Projeto não encontrado');
+    projetoDestacar = idSapl;
+    abrirDetalhe(dados.autorId);
+  } catch (erro) {
+    mostrarToast(erro.message);
+  }
+}
+
+/** Se um deep-link ?projeto= está pendente, rola até o cartão e o destaca. */
+function destacarProjetoSePendente() {
+  if (!projetoDestacar) return;
+  const alvo = document.querySelector(
+    '#lista-projetos [data-id-sapl="' + projetoDestacar + '"]');
+  if (!alvo) return; // projeto fora do recorte dos filtros — nada a fazer
+  projetoDestacar = null;
+  alvo.scrollIntoView({ block: 'center' });
+  alvo.classList.add('evento-destaque');
 }
 
 // CTAs do insights (fora do guard da consulta: vivem na página deles)
@@ -644,6 +681,7 @@ function renderProjetos() {
   for (const p of filtrados) {
     lista.appendChild(criarCartaoEvento(p, true));
   }
+  destacarProjetoSePendente();
 }
 
 /* ===== Panorama da atuação (estatísticas no detalhe) =====
@@ -1423,14 +1461,6 @@ async function deseguir(seguido, item) {
 
 /* ===== Cartões compartilhados ===== */
 
-/** URL base do SAPL da casa do usuário (null se a conta não tem cidade). */
-function urlSaplDaCasa() {
-  if (usuarioCasa && usuarioCasa.url) {
-    return usuarioCasa.url.replace(/\/+$/, '');
-  }
-  return null; // conta sem cidade (cadastro antigo) — sem link para montar
-}
-
 /** Linha de ações de um projeto: selo de status (+ IA/copiar no feed). */
 function criarAcoesProjeto(p, comIa) {
   const acoes = document.createElement('div');
@@ -1449,14 +1479,13 @@ function criarAcoesProjeto(p, comIa) {
     const botaoCopiar = document.createElement('button');
     botaoCopiar.className = 'botao-mini';
     botaoCopiar.textContent = 'Copiar link';
-    botaoCopiar.title = 'Copia o link do projeto no SAPL';
+    botaoCopiar.title = 'Copia o link do projeto no Vota+ (abre o detalhe do vereador no projeto)';
     botaoCopiar.addEventListener('click', async () => {
-      const base = urlSaplDaCasa();
-      if (!base) {
-        mostrarToast('Defina a sua cidade no cadastro para montar o link.');
-        return;
-      }
-      const link = base + '/materia/' + p.idSapl;
+      // link interno com a casa de origem: quem é de outra cidade recebe
+      // "projeto de outra cidade" em vez de abrir vereador errado (ids do
+      // SAPL colidem entre instalações)
+      const casaNoLink = usuarioCasa ? '&casa=' + usuarioCasa.id : '';
+      const link = location.origin + '/consulta.html?projeto=' + p.idSapl + casaNoLink;
       try {
         await navigator.clipboard.writeText(link);
         mostrarToast('Link copiado: ' + truncar(link, 40));
@@ -1502,6 +1531,7 @@ function criarCartaoEvento(p, comIa) {
   const quando = dataRelativa(p.data);
   const cartao = document.createElement('article');
   cartao.className = 'evento';
+  cartao.dataset.idSapl = p.idSapl; // deep-link ?projeto= usa isso pra destacar
   cartao.innerHTML =
     '<div class="evento-meta">' + escapar(quando.curto) + ' · ' + escapar(p.tipo) + '</div>' +
     '<h3 class="evento-titulo">' + escapar(p.tipo) + ' nº ' + p.numero + '/' + p.ano + '</h3>' +

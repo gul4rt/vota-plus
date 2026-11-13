@@ -688,6 +688,49 @@ public class SaplClient {
     }
 
     /**
+     * Fallback do link compartilhável: projeto fora do espelho resolve pela
+     * API com UMA requisição (materialegislativa/<id>/ devolve a matéria com
+     * autores). Devolve o id do 1º autor que for parlamentar, ou null.
+     */
+    public Integer buscarParlamentarDoProjeto(int idSapl) throws SaplApiException {
+        if (cacheParlamentarParaAutor == null) {
+            garantirAutores();
+        }
+        JsonObject materia;
+        try {
+            materia = fazerRequisicao(
+                    baseUrl + "/materia/materialegislativa/" + idSapl + "/");
+        } catch (SaplApiException e) {
+            // matéria inexistente: 404 é "não encontrado", não falha de rede
+            if (e.getMessage() != null && e.getMessage().contains("404")) {
+                return null;
+            }
+            throw e;
+        }
+        JsonArray autores = materia.getAsJsonArray("autores");
+        if (autores == null) {
+            return null;
+        }
+        for (JsonElement autorElem : autores) {
+            Integer parlamentar = parlamentarDoAutor(autorElem.getAsInt());
+            if (parlamentar != null) {
+                return parlamentar;
+            }
+        }
+        return null;
+    }
+
+    /** Reverso pontual do cache parlamentar->autor (mapa pequeno, busca linear). */
+    private Integer parlamentarDoAutor(int autorId) {
+        for (Map.Entry<Integer, Integer> e : cacheParlamentarParaAutor.entrySet()) {
+            if (e.getValue() == autorId) {
+                return e.getKey();
+            }
+        }
+        return null;
+    }
+
+    /**
      * PAINEL "SUA CIDADE": estatísticas agregadas da casa inteira a partir do
      * cache de matérias (SWR — casa fria paga a carga na 1ª abertura, depois é
      * instantâneo). Por vereador via autores das matérias: um projeto com 2

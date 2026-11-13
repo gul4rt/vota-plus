@@ -437,6 +437,13 @@ a { color: var(--acento); }
   background: var(--borda);
 }
 
+/* deep-link ?projeto=: cartão chega destacado e o contorno se esvai */
+.evento-destaque { animation: destaque-projeto 3s ease-out; }
+@keyframes destaque-projeto {
+  0%, 50% { outline: 2px solid var(--acento); outline-offset: 4px; }
+  100% { outline: 2px solid transparent; outline-offset: 4px; }
+}
+
 .evento {
   position: relative;
   background: var(--superficie);

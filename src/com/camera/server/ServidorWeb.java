@@ -77,6 +77,7 @@ public class ServidorWeb {
         servidor.createContext("/api/eu", app::responderEu);
         servidor.createContext("/api/seguidos", app::responderSeguidos);
         servidor.createContext("/api/cidade", app::responderCidade);
+        servidor.createContext("/api/projeto", app::responderProjeto);
         servidor.createContext("/api/timeline", app::responderTimeline);
         servidor.createContext("/api/eu/senha", app::responderTrocarSenha);
         servidor.createContext("/api/eu/cidade", app::responderTrocarCidade);
@@ -696,6 +697,85 @@ public class ServidorWeb {
         } catch (SaplClient.SaplApiException e) {
             responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());
         }
+    }
+
+    /**
+     * GET /api/projeto?idSapl=N&casa=C — resolve um link compartilhável
+     * (consulta.html?projeto=N&casa=C) para o id do parlamentar autor. O
+     * link carrega a casa de ORIGEM: se o visitante é de outra cidade,
+     * recusa ANTES de qualquer lookup — ids colidem entre instalações do
+     * SAPL, e abrir o "vereador 103" da cidade errada seria pior que erro.
+     * Espelho primeiro (instantâneo); fora dele, fallback de UMA requisição
+     * no SAPL da casa. Consulta é casa-local: outra cidade = 404 claro.
+     */
+    private void responderProjeto(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("GET")) {
+            responderErro(troca, 405, "Método não suportado (use GET)");
+            return;
+        }
+        if (sessaoDaRequisicao(troca) == null) {
+            responderErro(troca, 401, "Entre na sua conta para abrir o projeto");
+            return;
+        }
+        int idSapl;
+        try {
+            idSapl = Integer.parseInt(parametros(troca).getOrDefault("idSapl", "").trim());
+        } catch (NumberFormatException e) {
+            responderErro(troca, 400, "Informe o parâmetro idSapl (numérico)");
+            return;
+        }
+        Integer casaLink = null;
+        String casaParam = parametros(troca).getOrDefault("casa", "").trim();
+        if (!casaParam.isEmpty()) {
+            try {
+                casaLink = Integer.valueOf(casaParam);
+            } catch (NumberFormatException e) {
+                responderErro(troca, 400, "O parâmetro casa deve ser numérico");
+                return;
+            }
+        }
+        Integer casaConta = casaDaSessao(troca);
+
+        com.camera.db.Seguidos.ProjetoEspelho espelho =
+                com.camera.db.Seguidos.projetoNoEspelho(idSapl);
+        Integer autorId = null;
+        if (espelho != null) {
+            if (casaConta == null) {
+                responderSemCasa(troca);
+                return;
+            }
+            if (espelho.casaId() != casaConta
+                    || (casaLink != null && casaLink.intValue() != casaConta.intValue())) {
+                responderErro(troca, 404,
+                        "Este projeto pertence a outra cidade — links funcionam para contas da mesma cidade");
+                return;
+            }
+            autorId = espelho.autorId();
+        } else {
+            // fora do espelho: casa do link (se veio) tem de bater com a conta;
+            // sem casa no link (formato antigo), resta a própria casa do visitante
+            if (casaLink != null
+                    && (casaConta == null || casaLink.intValue() != casaConta.intValue())) {
+                responderErro(troca, 404,
+                        "Este projeto pertence a outra cidade — links funcionam para contas da mesma cidade");
+                return;
+            }
+            if (responderSemCasa(troca)) return;
+            try {
+                autorId = com.camera.api.Sapls.cliente(casaDaSessao(troca))
+                        .buscarParlamentarDoProjeto(idSapl);
+            } catch (SaplClient.SaplApiException e) {
+                responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());
+                return;
+            }
+        }
+        if (autorId == null) {
+            responderErro(troca, 404, "Projeto não encontrado");
+            return;
+        }
+        JsonObject resposta = new JsonObject();
+        resposta.addProperty("autorId", autorId);
+        responderJson(troca, 200, gson.toJson(resposta));
     }
 
     /** GET /api/timeline?pagina=N — feed dos vereadores seguidos (do espelho, é rápido). */
