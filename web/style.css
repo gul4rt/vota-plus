@@ -969,7 +969,9 @@ a { color: var(--acento); }
 /* barras horizontais por tipo: uma cor só (identidade vem do rótulo, não da cor) */
 .linha-barra-grafico {
   display: grid;
-  grid-template-columns: 64px 1fr 36px;
+  /* rótulo com espaço até 240px (nomes de vereador são longos) e ellipsis —
+     coluna fixa de 64px deixava o nome transbordar SOBRE a barra */
+  grid-template-columns: minmax(110px, 240px) 1fr 36px;
   align-items: center;
   gap: 10px;
   padding: 7px 6px;
@@ -977,7 +979,15 @@ a { color: var(--acento); }
 }
 .linha-barra-grafico.ativo { background: var(--superficie-suave); }
 .linha-barra-grafico:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
-.rotulo-barra-grafico { font-weight: 700; font-size: 0.85rem; color: var(--texto-suave); }
+.rotulo-barra-grafico {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--texto-suave);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .trilho-barra-grafico { display: block; height: 16px; }
 .barra-grafico {
   display: block;
@@ -1042,7 +1052,7 @@ a { color: var(--acento); }
 
 @media (max-width: 640px) {
   .grade-estatisticas { grid-template-columns: 1fr; }
-  .linha-barra-grafico { grid-template-columns: 48px 1fr 32px; }
+  .linha-barra-grafico { grid-template-columns: minmax(90px, 150px) 1fr 32px; }
 }
 
 /* tipos de matéria recolhidos na consulta (conteúdo educativo, não a tarefa) */

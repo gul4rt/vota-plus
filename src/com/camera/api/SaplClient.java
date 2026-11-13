@@ -688,6 +688,121 @@ public class SaplClient {
     }
 
     /**
+     * PAINEL "SUA CIDADE": estatísticas agregadas da casa inteira a partir do
+     * cache de matérias (SWR — casa fria paga a carga na 1ª abertura, depois é
+     * instantâneo). Por vereador via autores das matérias: um projeto com 2
+     * autores conta 1 no total e 1 para CADA autor (a coautoria é real, e o
+     * ranking soma produção individual).
+     */
+    public record RankingVereador(int parlamentarId, String nome, int total) {
+    }
+
+    public record EstatisticasCasa(int totalProjetos, int parlamentaresComProjeto,
+                                   Map<String, Integer> porTipo, Map<Integer, Integer> porAno,
+                                   List<RankingVereador> ranking) {
+    }
+
+    public EstatisticasCasa estatisticasCasa() throws SaplApiException {
+        if (cacheTiposProjeto == null) {
+            garantirTiposProjeto();
+        }
+        if (cacheParlamentarParaAutor == null) {
+            garantirAutores();
+        }
+        if (cacheParlamentares == null) {
+            garantirParlamentares();
+        }
+        garantirMaterias();
+
+        // autor -> parlamentar (o ranking fala o nome do parlamentar)
+        Map<Integer, Integer> autorParaParlamentar = new HashMap<>();
+        for (Map.Entry<Integer, Integer> e : cacheParlamentarParaAutor.entrySet()) {
+            autorParaParlamentar.put(e.getValue(), e.getKey());
+        }
+
+        int total = 0;
+        Map<String, Integer> porTipo = new HashMap<>();
+        Map<Integer, Integer> porAno = new HashMap<>();
+        Map<Integer, Integer> producaoPorParlamentar = new HashMap<>();
+        for (JsonObject materia : cacheMaterias) {
+            total++;
+            TipoProjeto tipo = cacheTiposProjeto.get(materia.get("tipo").getAsInt());
+            String sigla = tipo != null ? tipo.getSigla() : "—";
+            porTipo.merge(sigla, 1, Integer::sum);
+            try {
+                porAno.merge(materia.get("ano").getAsInt(), 1, Integer::sum);
+            } catch (Exception ignorada) {
+                // ano malformado não derruba a agregação
+            }
+            JsonArray autores = materia.getAsJsonArray("autores");
+            if (autores == null) {
+                continue;
+            }
+            for (JsonElement autorElem : autores) {
+                Integer parlamentar = autorParaParlamentar.get(autorElem.getAsInt());
+                if (parlamentar != null) {
+                    producaoPorParlamentar.merge(parlamentar, 1, Integer::sum);
+                }
+            }
+        }
+
+        Map<Integer, String> nomes = new HashMap<>();
+        for (Vereador v : cacheParlamentares) {
+            nomes.put(v.getId(), v.getNome());
+        }
+        List<RankingVereador> ranking = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : producaoPorParlamentar.entrySet()) {
+            ranking.add(new RankingVereador(e.getKey(),
+                    normalizarNomeExibicao(
+                            nomes.getOrDefault(e.getKey(), "Parlamentar " + e.getKey())),
+                    e.getValue()));
+        }
+        ranking.sort((a, b) -> b.total() - a.total());
+
+        return new EstatisticasCasa(total, producaoPorParlamentar.size(),
+                porTipo, porAno, ranking);
+    }
+
+    /**
+     * Nomes de parlamentar chegam sujos do SAPL — e variam por instalação:
+     * tudo em maiúsculas ("DUDU CANELLA"), o próprio nome repetido em
+     * parêntese ("Samuel (Samuel)"), alcunha real ("Zé do Bar (José)").
+     * Normaliza SÓ para exibição no ranking (o espelho no banco não é tocado,
+     * e a consulta segue mostrando o nome como a casa cadastra).
+     */
+    static String normalizarNomeExibicao(String nome) {
+        if (nome == null || nome.isBlank()) {
+            return nome;
+        }
+        String limpo = nome.trim().replaceAll("\\s+", " ");
+        // parêntese que repete o próprio nome é ruído do SAPL: some
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(.*?)\\s*\\((.+)\\)$").matcher(limpo);
+        if (m.matches() && m.group(1).trim().equalsIgnoreCase(m.group(2).trim())) {
+            limpo = m.group(1).trim();
+        }
+        // TUDO EM MAIÚSCULAS vira Capitalizado (conectivos ficam minúsculos);
+        // nomes já mistos passam intocados
+        if (limpo.equals(limpo.toUpperCase()) && limpo.matches(".*\\p{L}.*")) {
+            String[] partes = limpo.toLowerCase().split(" ");
+            java.util.Set<String> conectivos = java.util.Set.of(
+                    "de", "da", "do", "das", "dos", "e");
+            StringBuilder sb = new StringBuilder(limpo.length());
+            for (int i = 0; i < partes.length; i++) {
+                if (i > 0) sb.append(' ');
+                if (i > 0 && conectivos.contains(partes[i])) {
+                    sb.append(partes[i]);
+                } else {
+                    sb.append(Character.toUpperCase(partes[i].charAt(0)))
+                      .append(partes[i].substring(1));
+                }
+            }
+            limpo = sb.toString();
+        }
+        return limpo;
+    }
+
+    /**
      * Ids dos tipos consultados nesta instalação (SIGLAS_CONSULTA). Os ids
      * variam por instalação — vêm SEMPRE do cache de tipos, nunca hardcoded.
      * Requer cacheTiposProjeto já carregado.

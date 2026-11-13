@@ -76,6 +76,7 @@ public class ServidorWeb {
         servidor.createContext("/api/logout", app::responderLogout);
         servidor.createContext("/api/eu", app::responderEu);
         servidor.createContext("/api/seguidos", app::responderSeguidos);
+        servidor.createContext("/api/cidade", app::responderCidade);
         servidor.createContext("/api/timeline", app::responderTimeline);
         servidor.createContext("/api/eu/senha", app::responderTrocarSenha);
         servidor.createContext("/api/eu/cidade", app::responderTrocarCidade);
@@ -626,6 +627,71 @@ public class ServidorWeb {
             resposta.addProperty("seguindo", true);
             resposta.addProperty("nome", alvo.getNome());
             resposta.addProperty("novo", novo);
+            responderJson(troca, 200, gson.toJson(resposta));
+        } catch (SaplClient.SaplApiException e) {
+            responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());
+        }
+    }
+
+    /**
+     * GET /api/cidade — painel "Sua cidade": estatísticas agregadas da casa
+     * da conta (total, por tipo, por ano, ranking de produção por vereador).
+     * Exige login e cidade (401/409 como as consultas). Casa fria paga a
+     * carga do cache na 1ª chamada (~1 min); depois SWR.
+     */
+    private void responderCidade(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("GET")) {
+            responderErro(troca, 405, "Método não suportado (use GET)");
+            return;
+        }
+        if (sessaoDaRequisicao(troca) == null) {
+            responderErro(troca, 401, "Entre na sua conta para ver o panorama da cidade");
+            return;
+        }
+        if (responderSemCasa(troca)) return;
+        int casaId = casaDaSessao(troca);
+        try {
+            com.camera.api.SaplClient.EstatisticasCasa stats =
+                    com.camera.api.Sapls.cliente(casaId).estatisticasCasa();
+
+            JsonArray porTipo = new JsonArray();
+            stats.porTipo().entrySet().stream()
+                    .sorted((a, b) -> {
+                        int porValor = b.getValue() - a.getValue();
+                        return porValor != 0 ? porValor : a.getKey().compareTo(b.getKey());
+                    })
+                    .forEach(e -> {
+                        JsonObject obj = new JsonObject();
+                        obj.addProperty("sigla", e.getKey());
+                        obj.addProperty("total", e.getValue());
+                        porTipo.add(obj);
+                    });
+            JsonArray porAno = new JsonArray();
+            stats.porAno().entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(e -> {
+                        JsonObject obj = new JsonObject();
+                        obj.addProperty("ano", e.getKey());
+                        obj.addProperty("total", e.getValue());
+                        porAno.add(obj);
+                    });
+            JsonArray ranking = new JsonArray();
+            int teto = 10; // o gráfico de barras lê melhor com um topo
+            for (com.camera.api.SaplClient.RankingVereador r : stats.ranking()) {
+                if (ranking.size() >= teto) break;
+                JsonObject obj = new JsonObject();
+                obj.addProperty("id", r.parlamentarId());
+                obj.addProperty("nome", r.nome());
+                obj.addProperty("total", r.total());
+                ranking.add(obj);
+            }
+            JsonObject resposta = new JsonObject();
+            resposta.add("casa", jsonCasa(casaId));
+            resposta.addProperty("totalProjetos", stats.totalProjetos());
+            resposta.addProperty("parlamentaresComProjeto", stats.parlamentaresComProjeto());
+            resposta.add("porTipo", porTipo);
+            resposta.add("porAno", porAno);
+            resposta.add("ranking", ranking);
             responderJson(troca, 200, gson.toJson(resposta));
         } catch (SaplClient.SaplApiException e) {
             responderErro(troca, 502, "Falha ao consultar o SAPL: " + e.getMessage());

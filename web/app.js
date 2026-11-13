@@ -317,6 +317,9 @@ function atualizarNav(nome, casa) {
   // a timeline é área de conta: o link só existe para quem está autenticado
   const linkTimeline = document.querySelector('.nav-links a[href="timeline.html"]');
   if (linkTimeline) linkTimeline.hidden = !logado;
+  const linkInsights = document.querySelector('.nav-links a[href="insights.html"]');
+  if (linkInsights) linkInsights.hidden = !logado;
+  atualizarInsights();
   if (menuContaLista) menuContaLista.hidden = true;
   if (logado) {
     navUsuario.textContent = '';
@@ -398,6 +401,17 @@ if (estadoBusca && estadoDetalhe && campoNome) {
   if (idDaUrl && /^\d+$/.test(idDaUrl)) {
     abrirDetalhe(parseInt(idDaUrl, 10));
   }
+}
+
+// CTAs do insights (fora do guard da consulta: vivem na página deles)
+const bloqueioInsights = document.getElementById('bloqueio-insights');
+if (bloqueioInsights) {
+  document.getElementById('botao-insights-entrar')
+    .addEventListener('click', () => abrirModal());
+  document.getElementById('botao-insights-criar')
+    .addEventListener('click', () => abrirModal());
+  document.getElementById('botao-insights-cidade')
+    .addEventListener('click', () => abrirModal('cidade'));
 }
 
 let vereadorAtual = null;   // {id, nome, ...detalhes}
@@ -913,26 +927,35 @@ function renderGraficoAnos(porAno, comMedia) {
 
 /** Barras horizontais por tipo: rankeadas, uma cor só, valor na ponta. */
 function renderGraficoTipos(porTipo) {
-  const caixa = document.getElementById('grafico-tipos');
-  const tabela = document.getElementById('tabela-tipos');
+  renderBarrasHorizontais(porTipo, 'grafico-tipos', 'tabela-tipos',
+    'do tipo ', 'Tipo', 'projetos');
+}
+
+/** Barras horizontais rotuladas — usada pelo Panorama do detalhe (por tipo)
+    e pelo painel da cidade (por tipo e por vereador). Dados: Map chave→valor. */
+function renderBarrasHorizontais(porMapa, caixaId, tabelaId,
+                                 rotuloContexto, rotuloTabela, contextoTooltip) {
+  const caixa = document.getElementById(caixaId);
+  const tabela = document.getElementById(tabelaId);
   if (!caixa) return;
   caixa.innerHTML = '';
   tabela.innerHTML = '';
 
-  const tipos = [...porTipo.entries()]
+  const pares = [...porMapa.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const maximo = Math.max(...tipos.map((t) => t[1]), 1);
+  const maximo = Math.max(...pares.map((t) => t[1]), 1);
 
-  for (const [sigla, valor] of tipos) {
+  for (const [chave, valor] of pares) {
     const linha = document.createElement('div');
     linha.className = 'linha-barra-grafico';
     linha.setAttribute('tabindex', '0');
     linha.setAttribute('role', 'img');
-    linha.setAttribute('aria-label', plural(valor, 'projeto') + ' do tipo ' + sigla);
+    linha.setAttribute('aria-label', plural(valor, 'projeto') + ' ' + rotuloContexto + chave);
 
     const rotulo = document.createElement('span');
     rotulo.className = 'rotulo-barra-grafico';
-    rotulo.textContent = sigla;
+    rotulo.textContent = chave;
+    rotulo.title = chave; // nomes truncados por ellipsis continuam consultáveis
 
     const trilho = document.createElement('span');
     trilho.className = 'trilho-barra-grafico';
@@ -951,7 +974,7 @@ function renderGraficoTipos(porTipo) {
 
     linha.addEventListener('pointermove', (e) => {
       linha.classList.add('ativo');
-      mostrarTooltip(String(valor), 'projetos · ' + sigla, e.clientX, e.clientY);
+      mostrarTooltip(String(valor), contextoTooltip + ' · ' + chave, e.clientX, e.clientY);
     });
     linha.addEventListener('pointerleave', () => {
       linha.classList.remove('ativo');
@@ -960,7 +983,7 @@ function renderGraficoTipos(porTipo) {
     linha.addEventListener('focus', () => {
       linha.classList.add('ativo');
       const caixaAlvo = linha.getBoundingClientRect();
-      mostrarTooltip(String(valor), 'projetos · ' + sigla,
+      mostrarTooltip(String(valor), contextoTooltip + ' · ' + chave,
         caixaAlvo.left + caixaAlvo.width / 2, caixaAlvo.top + caixaAlvo.height / 2);
     });
     linha.addEventListener('blur', () => {
@@ -970,8 +993,8 @@ function renderGraficoTipos(porTipo) {
     caixa.appendChild(linha);
   }
 
-  tabela.appendChild(criarTabela(['Tipo', 'Projetos'],
-    tipos.map(([sigla, valor]) => [sigla, String(valor)])));
+  tabela.appendChild(criarTabela([rotuloTabela, 'Projetos'],
+    pares.map(([chave, valor]) => [chave, String(valor)])));
 }
 
 function criarTabela(cabecalhos, linhas) {
@@ -1203,6 +1226,82 @@ async function carregarTimeline(mais) {
   } finally {
     botaoMais.disabled = false;
   }
+}
+
+/* ===== Insights (panorama da cidade em página própria, via /api/cidade) ===== */
+
+let painelCidadeCasaId = null; // evita refetch da mesma casa durante a sessão
+
+/** Estados da página insights: anônimo → bloqueio; sem cidade → aviso;
+    com cidade → painel. Chamado pelo atualizarNav (roda em toda página). */
+function atualizarInsights() {
+  const painel = document.getElementById('painel-cidade');
+  if (!painel) return; // página sem insights
+  const bloqueio = document.getElementById('bloqueio-insights');
+  const avisoSemCidade = document.getElementById('aviso-sem-cidade-insights');
+  if (!usuarioLogadoNome) {
+    painel.hidden = true;
+    painelCidadeCasaId = null;
+    if (bloqueio) bloqueio.hidden = false;
+    if (avisoSemCidade) avisoSemCidade.hidden = true;
+    return;
+  }
+  if (bloqueio) bloqueio.hidden = true;
+  if (!usuarioCasa) {
+    painel.hidden = true;
+    if (avisoSemCidade) avisoSemCidade.hidden = false;
+    return;
+  }
+  if (avisoSemCidade) avisoSemCidade.hidden = true;
+  carregarPainelCidade();
+}
+
+async function carregarPainelCidade() {
+  const painel = document.getElementById('painel-cidade');
+  const statusEl = document.getElementById('status-painel-cidade');
+  if (!painel || !usuarioCasa) return;
+  if (painelCidadeCasaId === usuarioCasa.id && !painel.hidden) return;
+  painelCidadeCasaId = usuarioCasa.id;
+  painel.hidden = false;
+  document.getElementById('painel-cidade-nome').textContent =
+    usuarioCasa.nome + ' · ' + usuarioCasa.uf;
+  statusEl.textContent =
+    'Calculando o panorama da cidade… pode levar um minuto na primeira vez.';
+  try {
+    const resposta = await fetch('/api/cidade');
+    const dados = await resposta.json();
+    if (!resposta.ok) throw new Error(dados.erro || 'Erro ao calcular o panorama');
+    if (dados.totalProjetos === 0) {
+      statusEl.textContent =
+        'A base do SAPL desta cidade não tem projetos dos tipos acompanhados pelo Vota+.';
+      return;
+    }
+    statusEl.textContent = '';
+    renderPainelCidade(dados);
+  } catch (erro) {
+    // página dedicada: o erro aparece no lugar, sem esconder a seção
+    statusEl.textContent =
+      'Não foi possível carregar o panorama agora. Tente recarregar a página.';
+  }
+}
+
+function renderPainelCidade(dados) {
+  const linha = document.getElementById('estatisticas-cidade-linha');
+  linha.innerHTML = '';
+  linha.appendChild(criarBlocoEstatistica('Total de projetos',
+    String(dados.totalProjetos), 'na cidade'));
+  linha.appendChild(criarBlocoEstatistica('Vereadores com projetos',
+    String(dados.parlamentaresComProjeto), 'na base do SAPL'));
+  if (dados.porTipo.length > 0) {
+    linha.appendChild(criarBlocoEstatistica('Tipo mais comum',
+      dados.porTipo[0].sigla, plural(dados.porTipo[0].total, 'projeto')));
+  }
+  const ranking = new Map(dados.ranking.map((r) => [r.nome, r.total]));
+  renderBarrasHorizontais(ranking, 'grafico-cidade-vereador', 'tabela-cidade-vereador',
+    'de ', 'Vereador', 'projetos');
+  const porTipo = new Map(dados.porTipo.map((t) => [t.sigla, t.total]));
+  renderBarrasHorizontais(porTipo, 'grafico-cidade-tipos', 'tabela-cidade-tipos',
+    'do tipo ', 'Tipo', 'projetos');
 }
 
 /* ===== Seção Seguindo ===== */
