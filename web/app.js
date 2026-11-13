@@ -348,6 +348,9 @@ async function abrirDetalhe(id, nomeConhecido) {
   document.getElementById('erro-projetos').innerHTML = '';
   document.getElementById('nota-fonte').textContent = '';
   document.getElementById('skeleton-projetos').hidden = false;
+  const painelEstatisticas = document.getElementById('painel-estatisticas');
+  if (painelEstatisticas) painelEstatisticas.hidden = true;
+  esconderTooltip();
 
   try {
     const [respostaDetalhes, respostaProjetos] = await Promise.all([
@@ -466,6 +469,9 @@ function renderProjetos() {
   const filtrados = projetosAtual.filter((p) =>
     (!ano || String(p.ano) === ano) && (!tipo || p.tipo === tipo));
 
+  // o panorama reflete o mesmo recorte dos filtros que a timeline abaixo
+  renderEstatisticas(filtrados);
+
   const statusEl = document.getElementById('status');
   if (projetosAtual.length === 0) {
     statusEl.textContent =
@@ -478,8 +484,376 @@ function renderProjetos() {
     return;
   }
   for (const p of filtrados) {
-    lista.appendChild(criarCartaoEvento(p, false));
+    lista.appendChild(criarCartaoEvento(p, true));
   }
+}
+
+/* ===== Panorama da atuação (estatísticas no detalhe) =====
+   SVG/DOM puros, sem biblioteca (decisão de projeto nº 1). Toda seção
+   guardada por if (el) — app.js roda nas 4 páginas. Todos os valores
+   também ficam visíveis sem hover (rótulos na marca + visão em tabela);
+   o tooltip só complementa, e todo texto entra por textContent. */
+
+/* o tooltip só existe na consulta.html — buscar na hora evita usar o elemento
+   antes da inicialização (TDZ) quando abrirDetalhe roda no carregamento */
+function tooltipGraficoEl() {
+  return document.getElementById('tooltip-grafico');
+}
+
+function mostrarTooltip(valor, rotulo, x, y) {
+  const tooltipGrafico = tooltipGraficoEl();
+  if (!tooltipGrafico) return;
+  tooltipGrafico.innerHTML = '';
+  const forte = document.createElement('strong');
+  forte.textContent = valor;
+  tooltipGrafico.appendChild(forte);
+  tooltipGrafico.appendChild(document.createTextNode(' ' + rotulo));
+  tooltipGrafico.hidden = false;
+  const largura = tooltipGrafico.offsetWidth || 140;
+  tooltipGrafico.style.left = Math.min(x + 12, window.innerWidth - largura - 12) + 'px';
+  tooltipGrafico.style.top = (y + 14) + 'px';
+}
+
+function esconderTooltip() {
+  const tooltipGrafico = tooltipGraficoEl();
+  if (tooltipGrafico) tooltipGrafico.hidden = true;
+}
+
+/* média nacional de projetos por vereador/ano — cálculo próprio (hardcoded,
+   não é dinâmico) a partir de amostra aleatória de 31 câmaras com SAPL do
+   Interlegis: projetos dos tipos PLO/PLC/PDL/PRL/PEMLO de 2025 divididos
+   pelas cadeiras da legislatura atual de cada casa (média simples = 4,9 ≈ 5;
+   mediana 1,3 — a distribuição é bimodal: muitas casas têm SAPL mas não
+   registram produção, e contam como zero). 2025 e não outro ano porque é
+   o ano completo mais recente DENTRO da legislatura atual (2025–2028),
+   o mesmo período do denominador. */
+const MEDIA_NACIONAL_ANUAL = 5;
+
+let porAnoAtual = null; // último recorte por ano, p/ redesenhar no checkbox
+
+const chkMedia = document.getElementById('chk-media');
+if (chkMedia) {
+  chkMedia.addEventListener('change', () => {
+    const fonte = document.getElementById('fonte-media');
+    if (fonte) fonte.hidden = !chkMedia.checked;
+    if (porAnoAtual) renderGraficoAnos(porAnoAtual, chkMedia.checked);
+  });
+}
+
+function plural(n, palavra) {
+  return n + ' ' + palavra + (n === 1 ? '' : 's');
+}
+
+function contarPor(lista, chave) {
+  const mapa = new Map();
+  for (const item of lista) {
+    const k = chave(item);
+    mapa.set(k, (mapa.get(k) || 0) + 1);
+  }
+  return mapa;
+}
+
+function maiorValor(mapa) {
+  let melhor = null;
+  for (const [chave, valor] of mapa) {
+    if (!melhor || valor > melhor.valor) melhor = { chave, valor };
+  }
+  return melhor;
+}
+
+function renderEstatisticas(filtrados) {
+  const painel = document.getElementById('painel-estatisticas');
+  if (!painel) return;
+  if (filtrados.length === 0) {
+    painel.hidden = true;
+    esconderTooltip();
+    return;
+  }
+  painel.hidden = false;
+
+  const porAno = contarPor(filtrados, (p) => String(p.ano));
+  porAnoAtual = porAno;
+  const porTipo = contarPor(filtrados, (p) => p.tipo);
+  const topoAno = maiorValor(porAno);
+  const topoTipo = maiorValor(porTipo);
+
+  const linha = document.getElementById('estatisticas-linha');
+  linha.innerHTML = '';
+  linha.appendChild(criarBlocoEstatistica('Total de projetos', String(filtrados.length), null));
+  if (topoAno) {
+    linha.appendChild(criarBlocoEstatistica('Ano mais ativo', topoAno.chave,
+      plural(topoAno.valor, 'projeto')));
+  }
+  if (topoTipo) {
+    linha.appendChild(criarBlocoEstatistica('Tipo mais comum', topoTipo.chave,
+      plural(topoTipo.valor, 'projeto')));
+  }
+
+  const chkMedia = document.getElementById('chk-media');
+  renderGraficoAnos(porAno, chkMedia ? chkMedia.checked : false);
+  renderGraficoTipos(porTipo);
+}
+
+function criarBlocoEstatistica(rotulo, valor, sub) {
+  const bloco = document.createElement('div');
+  bloco.className = 'cartao-estatistica';
+  const r = document.createElement('span');
+  r.className = 'rotulo-estatistica';
+  r.textContent = rotulo;
+  const v = document.createElement('span');
+  v.className = 'valor-estatistica';
+  v.textContent = valor;
+  bloco.appendChild(r);
+  bloco.appendChild(v);
+  if (sub) {
+    const s = document.createElement('span');
+    s.className = 'sub-estatistica';
+    s.textContent = sub;
+    bloco.appendChild(s);
+  }
+  return bloco;
+}
+
+/** Caminho de coluna com topo arredondado e base quadrada na linha do solo. */
+function caminhoColuna(x, base, altura, larguraBarra) {
+  const y = base - altura;
+  const r = Math.min(4, larguraBarra / 2, altura);
+  return 'M' + x + ',' + base +
+    ' V' + (y + r) +
+    ' Q' + x + ',' + y + ' ' + (x + r) + ',' + y +
+    ' H' + (x + larguraBarra - r) +
+    ' Q' + (x + larguraBarra) + ',' + y + ' ' + (x + larguraBarra) + ',' + (y + r) +
+    ' V' + base + ' Z';
+}
+
+/** Colunas por ano; com comMedia, barra cinza da média nacional ao lado. */
+function renderGraficoAnos(porAno, comMedia) {
+  const caixa = document.getElementById('grafico-anos');
+  const tabela = document.getElementById('tabela-anos');
+  if (!caixa) return;
+  caixa.innerHTML = '';
+  tabela.innerHTML = '';
+
+  const anos = [...porAno.keys()].sort((a, b) => a - b);
+  const valores = anos.map((a) => porAno.get(a));
+  const maximo = Math.max(...valores, comMedia ? MEDIA_NACIONAL_ANUAL : 1, 1);
+  const banda = 56;
+  const topo = 22;
+  const alturaPlot = 120;
+  const base = topo + alturaPlot;
+  const larguraBarra = Math.min(24, Math.round(banda * 0.6));
+  // dois pontos: barra do vereador + barra da média, separados por 2px de superfície
+  const larguraGrupo = comMedia ? larguraBarra * 2 + 2 : larguraBarra;
+  const largura = Math.max(280, anos.length * banda);
+  const alturaTotal = base + 26;
+  const svgNS = 'http://www.w3.org/2000/svg';
+
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + largura + ' ' + alturaTotal);
+  svg.setAttribute('role', 'img');
+  svg.classList.add('svg-grafico');
+
+  const solo = document.createElementNS(svgNS, 'line');
+  solo.setAttribute('x1', '2');
+  solo.setAttribute('x2', String(largura - 2));
+  solo.setAttribute('y1', String(base));
+  solo.setAttribute('y2', String(base));
+  solo.classList.add('linha-base-grafico');
+  svg.appendChild(solo);
+
+  anos.forEach((ano, i) => {
+    const valor = porAno.get(ano);
+    const grupo = document.createElementNS(svgNS, 'g');
+    grupo.classList.add('coluna-grafico');
+
+    const criarBarra = (x, altura, classe) => {
+      const barra = document.createElementNS(svgNS, 'path');
+      barra.setAttribute('d', caminhoColuna(x, base, altura, larguraBarra));
+      if (classe) barra.classList.add(classe);
+      grupo.appendChild(barra);
+    };
+
+    const criarRotulo = (x, y, texto) => {
+      const rotulo = document.createElementNS(svgNS, 'text');
+      rotulo.setAttribute('x', String(x));
+      rotulo.setAttribute('y', String(y));
+      rotulo.setAttribute('text-anchor', 'middle');
+      rotulo.textContent = texto;
+      grupo.appendChild(rotulo);
+    };
+
+    const ligarAlvo = (x, larguraAlvo, rotuloCurto, rotuloCompleto) => {
+      const alvo = document.createElementNS(svgNS, 'rect');
+      alvo.setAttribute('x', String(x));
+      alvo.setAttribute('y', '0');
+      alvo.setAttribute('width', String(larguraAlvo));
+      alvo.setAttribute('height', String(alturaTotal));
+      alvo.setAttribute('fill', 'transparent');
+      alvo.setAttribute('tabindex', '0');
+      alvo.setAttribute('role', 'img');
+      alvo.setAttribute('aria-label', rotuloCompleto);
+      alvo.addEventListener('pointermove', (e) => {
+        grupo.classList.add('ativo');
+        mostrarTooltip(rotuloCurto[0], rotuloCurto[1], e.clientX, e.clientY);
+      });
+      alvo.addEventListener('pointerleave', () => {
+        grupo.classList.remove('ativo');
+        esconderTooltip();
+      });
+      alvo.addEventListener('focus', () => {
+        grupo.classList.add('ativo');
+        const caixaAlvo = alvo.getBoundingClientRect();
+        mostrarTooltip(rotuloCurto[0], rotuloCurto[1],
+          caixaAlvo.left + caixaAlvo.width / 2, caixaAlvo.top + caixaAlvo.height / 3);
+      });
+      alvo.addEventListener('blur', () => {
+        grupo.classList.remove('ativo');
+        esconderTooltip();
+      });
+      grupo.appendChild(alvo);
+    };
+
+    const inicioGrupo = banda * i + Math.round((banda - larguraGrupo) / 2);
+    const alturaVereador = Math.max(2, Math.round((valor / maximo) * alturaPlot));
+    criarBarra(inicioGrupo, alturaVereador, null);
+    criarRotulo(inicioGrupo + larguraBarra / 2, base - alturaVereador - 6, String(valor));
+    ligarAlvo(inicioGrupo, larguraBarra,
+      [String(valor), 'projetos em ' + ano],
+      plural(valor, 'projeto') + ' em ' + ano);
+
+    if (comMedia) {
+      const alturaMedia = Math.max(2,
+        Math.round((MEDIA_NACIONAL_ANUAL / maximo) * alturaPlot));
+      const xMedia = inicioGrupo + larguraBarra + 2;
+      criarBarra(xMedia, alturaMedia, 'barra-media');
+      criarRotulo(xMedia + larguraBarra / 2, base - alturaMedia - 6,
+        String(MEDIA_NACIONAL_ANUAL));
+      ligarAlvo(xMedia, larguraBarra,
+        [String(MEDIA_NACIONAL_ANUAL), 'projetos/ano · média nacional'],
+        'Média nacional: ' + MEDIA_NACIONAL_ANUAL + ' projetos por ano');
+    }
+
+    // ano no eixo, centrado na banda
+    criarRotulo(banda * i + banda / 2, base + 18, ano);
+    svg.appendChild(grupo);
+  });
+
+  caixa.appendChild(svg);
+
+  if (comMedia) {
+    const legenda = document.createElement('div');
+    legenda.className = 'legenda-grafico';
+    const criarItem = (cor, texto) => {
+      const item = document.createElement('span');
+      item.className = 'item-legenda';
+      const amostra = document.createElement('span');
+      amostra.className = 'amostra';
+      amostra.style.background = cor;
+      item.appendChild(amostra);
+      item.appendChild(document.createTextNode(texto));
+      legenda.appendChild(item);
+    };
+    criarItem('var(--grafico-cor)', 'Este vereador');
+    criarItem('var(--grafico-suave)', 'Média nacional');
+    caixa.prepend(legenda);
+  }
+
+  const cabecalhos = comMedia
+    ? ['Ano', 'Projetos', 'Média nacional']
+    : ['Ano', 'Projetos'];
+  tabela.appendChild(criarTabela(cabecalhos,
+    anos.map((a) => comMedia
+      ? [a, String(porAno.get(a)), String(MEDIA_NACIONAL_ANUAL)]
+      : [a, String(porAno.get(a))])));
+}
+
+/** Barras horizontais por tipo: rankeadas, uma cor só, valor na ponta. */
+function renderGraficoTipos(porTipo) {
+  const caixa = document.getElementById('grafico-tipos');
+  const tabela = document.getElementById('tabela-tipos');
+  if (!caixa) return;
+  caixa.innerHTML = '';
+  tabela.innerHTML = '';
+
+  const tipos = [...porTipo.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const maximo = Math.max(...tipos.map((t) => t[1]), 1);
+
+  for (const [sigla, valor] of tipos) {
+    const linha = document.createElement('div');
+    linha.className = 'linha-barra-grafico';
+    linha.setAttribute('tabindex', '0');
+    linha.setAttribute('role', 'img');
+    linha.setAttribute('aria-label', plural(valor, 'projeto') + ' do tipo ' + sigla);
+
+    const rotulo = document.createElement('span');
+    rotulo.className = 'rotulo-barra-grafico';
+    rotulo.textContent = sigla;
+
+    const trilho = document.createElement('span');
+    trilho.className = 'trilho-barra-grafico';
+    const barra = document.createElement('span');
+    barra.className = 'barra-grafico';
+    barra.style.width = Math.max(2, Math.round((valor / maximo) * 100)) + '%';
+    trilho.appendChild(barra);
+
+    const valorEl = document.createElement('span');
+    valorEl.className = 'valor-barra-grafico';
+    valorEl.textContent = String(valor);
+
+    linha.appendChild(rotulo);
+    linha.appendChild(trilho);
+    linha.appendChild(valorEl);
+
+    linha.addEventListener('pointermove', (e) => {
+      linha.classList.add('ativo');
+      mostrarTooltip(String(valor), 'projetos · ' + sigla, e.clientX, e.clientY);
+    });
+    linha.addEventListener('pointerleave', () => {
+      linha.classList.remove('ativo');
+      esconderTooltip();
+    });
+    linha.addEventListener('focus', () => {
+      linha.classList.add('ativo');
+      const caixaAlvo = linha.getBoundingClientRect();
+      mostrarTooltip(String(valor), 'projetos · ' + sigla,
+        caixaAlvo.left + caixaAlvo.width / 2, caixaAlvo.top + caixaAlvo.height / 2);
+    });
+    linha.addEventListener('blur', () => {
+      linha.classList.remove('ativo');
+      esconderTooltip();
+    });
+    caixa.appendChild(linha);
+  }
+
+  tabela.appendChild(criarTabela(['Tipo', 'Projetos'],
+    tipos.map(([sigla, valor]) => [sigla, String(valor)])));
+}
+
+function criarTabela(cabecalhos, linhas) {
+  const tabela = document.createElement('table');
+  const thead = document.createElement('thead');
+  const trHead = document.createElement('tr');
+  for (const h of cabecalhos) {
+    const th = document.createElement('th');
+    th.setAttribute('scope', 'col');
+    th.textContent = h;
+    trHead.appendChild(th);
+  }
+  thead.appendChild(trHead);
+  const tbody = document.createElement('tbody');
+  for (const valores of linhas) {
+    const tr = document.createElement('tr');
+    for (const valor of valores) {
+      const td = document.createElement('td');
+      td.textContent = valor;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  tabela.appendChild(thead);
+  tabela.appendChild(tbody);
+  return tabela;
 }
 
 /* ===== Seguir (botão no detalhe do vereador) ===== */
@@ -902,12 +1276,19 @@ function criarCartaoPost(p) {
 
 /** Prompt em pt-BR para as IAs, truncado pra caber na URL. */
 function montarPromptIA(p) {
-  const cidade = usuarioCasa && usuarioCasa.nome ? usuarioCasa.nome : 'Nova Friburgo';
+  // a cidade certa é a do VEREADOR do projeto, não a do usuário logado:
+  // no detalhe vem de v.casa (/api/vereador); no feed, cai para a casa do
+  // usuário e por fim para a casa padrão (o feed ainda não traz a casa do autor)
+  const casaVereador = vereadorAtual && vereadorAtual.casa && vereadorAtual.casa.nome;
+  const cidade = casaVereador ||
+    (usuarioCasa && usuarioCasa.nome) || 'Nova Friburgo';
+  // no detalhe da consulta o projeto não vem com autor — usa o vereador da página
+  const autor = p.autor || (vereadorAtual && vereadorAtual.nome) || 'o vereador';
   const quando = p.data ? ', apresentado em ' + dataRelativa(p.data).completa : '';
   const situacao = p.emTramitacao ? 'em tramitação' : 'finalizado';
   const prompt =
     'Explique em linguagem simples o projeto legislativo ' + p.tipo + ' nº ' + p.numero +
-    '/' + p.ano + ' da Câmara Municipal de ' + cidade + ', de autoria de ' + p.autor +
+    '/' + p.ano + ' da Câmara Municipal de ' + cidade + ', de autoria de ' + autor +
     quando + ', atualmente ' + situacao + '. Ementa: "' + truncar(p.ementa, 500) +
     '". Explique o que o projeto propõe e o possível impacto para o cidadão de ' + cidade + '.';
   return truncar(prompt, 1500);

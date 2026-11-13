@@ -172,6 +172,7 @@ public class ServidorWeb {
             JsonArray array = new JsonArray();
             for (Projeto p : projetos) {
                 JsonObject obj = new JsonObject();
+                obj.addProperty("idSapl", p.getId());
                 obj.addProperty("tipo", p.getTipo().getSigla());
                 obj.addProperty("numero", p.getNumero());
                 obj.addProperty("ano", p.getAno());

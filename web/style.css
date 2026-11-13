@@ -840,3 +840,177 @@ a { color: var(--acento); }
   outline: 2px solid var(--acento);
   border-color: var(--acento);
 }
+
+/* ===== Panorama da atuação (estatísticas no detalhe do vereador) ===== */
+
+/* cor das marcas de gráfico — teal/azul da família da marca, escolhidos e
+   validados por script contra as superfícies dos dois temas (contraste >= 3:1,
+   faixa de luz e piso de croma OKLCH): #14789e no claro, #2196c4 no escuro */
+:root { --grafico-cor: #14789e; }
+:root[data-theme="escuro"] { --grafico-cor: #2196c4; }
+
+/* cinza de contexto da comparação com a média nacional (padrão ênfase:
+   o vereador é o assunto em cor, a média é contexto em cinza; identidade
+   vem da legenda, não da cor). Contraste >= 3:1 validado nos dois temas */
+:root { --grafico-suave: #7e93a3; }
+:root[data-theme="escuro"] { --grafico-suave: #7d919e; }
+
+.linha-estatisticas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+/* respiro entre o fim do panorama (gráficos/tabelas) e o título da timeline */
+.painel-estatisticas { margin-bottom: 30px; }
+.cartao-estatistica {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--superficie-suave);
+  border-radius: var(--raio);
+  padding: 14px 16px;
+}
+.rotulo-estatistica {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--texto-suave);
+}
+.valor-estatistica {
+  font-size: 1.7rem;
+  font-weight: 600;
+  color: var(--texto);
+  line-height: 1.15;
+}
+.sub-estatistica { font-size: 0.8rem; color: var(--texto-suave); }
+
+.grade-estatisticas { grid-template-columns: 1fr 1fr; }
+.cartao-grafico { margin: 0; padding: 18px; }
+.titulo-grafico { font-weight: 600; margin: 0 0 14px; }
+
+/* colunas (SVG gerado no app.js): barras de até 24px, topo arredondado,
+   base quadrada na linha do solo; texto em tokens de texto, nunca na cor de série */
+.svg-grafico { width: 100%; height: auto; display: block; }
+.svg-grafico text {
+  font-size: 12px;
+  fill: var(--texto-suave);
+  font-variant-numeric: tabular-nums;
+}
+.linha-base-grafico { stroke: var(--borda); stroke-width: 1; }
+.coluna-grafico path { fill: var(--grafico-cor); transition: filter 0.15s ease; }
+.coluna-grafico path.barra-media { fill: var(--grafico-suave); }
+.coluna-grafico.ativo path { filter: brightness(1.12); }
+
+/* comparação com a média nacional */
+.chk-media {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--texto-suave);
+  margin: 0 0 10px;
+  cursor: pointer;
+}
+.chk-media input { accent-color: var(--acento); }
+.legenda-grafico {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+.legenda-grafico .item-legenda { display: inline-flex; align-items: center; gap: 6px; }
+.legenda-grafico .amostra {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.fonte-media {
+  font-size: 0.72rem;
+  color: var(--texto-suave);
+  margin: 10px 0 0;
+}
+.coluna-grafico rect { outline: none; }
+.coluna-grafico rect:focus-visible { stroke: var(--acento); stroke-width: 2px; }
+
+/* barras horizontais por tipo: uma cor só (identidade vem do rótulo, não da cor) */
+.linha-barra-grafico {
+  display: grid;
+  grid-template-columns: 64px 1fr 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 8px;
+}
+.linha-barra-grafico.ativo { background: var(--superficie-suave); }
+.linha-barra-grafico:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.rotulo-barra-grafico { font-weight: 700; font-size: 0.85rem; color: var(--texto-suave); }
+.trilho-barra-grafico { display: block; height: 16px; }
+.barra-grafico {
+  display: block;
+  height: 16px;
+  background: var(--grafico-cor);
+  border-radius: 0 4px 4px 0; /* ponta arredondada, base quadrada */
+  min-width: 4px;
+  transition: filter 0.15s ease;
+}
+.linha-barra-grafico.ativo .barra-grafico { filter: brightness(1.12); }
+.valor-barra-grafico {
+  font-size: 0.85rem;
+  color: var(--texto-suave);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* visão em tabela de cada gráfico (o valor nunca depende só do hover) */
+.tabela-grafico { margin-top: 12px; }
+.tabela-grafico summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--acento);
+  font-weight: 600;
+}
+.tabela-grafico table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.tabela-grafico th {
+  text-align: left;
+  color: var(--texto-suave);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--borda);
+}
+.tabela-grafico td { padding: 4px 8px; border-bottom: 1px solid var(--borda); }
+.tabela-grafico td:last-child,
+.tabela-grafico th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* tooltip dos gráficos: o valor em destaque, o rótulo em segundo plano */
+.tooltip-grafico {
+  position: fixed;
+  z-index: 60;
+  background: var(--azul-escuro);
+  color: #ffffff;
+  font-size: 0.85rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  pointer-events: none;
+  box-shadow: var(--sombra);
+}
+.tooltip-grafico strong { font-weight: 700; }
+:root[data-theme="escuro"] .tooltip-grafico {
+  background: var(--superficie-suave);
+  color: var(--texto);
+}
+
+@media (max-width: 640px) {
+  .grade-estatisticas { grid-template-columns: 1fr; }
+  .linha-barra-grafico { grid-template-columns: 48px 1fr 32px; }
+}

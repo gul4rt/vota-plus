@@ -102,6 +102,40 @@
         <p id="vereador-biografia"></p>
       </details>
 
+      <!-- Panorama da atuação: preenchido pelo app.js a partir dos projetos
+           (reage aos filtros Período/Tipo, que ficam no cabeçalho acima) -->
+      <section id="painel-estatisticas" class="painel-estatisticas" hidden>
+        <h2>Panorama da atuação</h2>
+        <div id="estatisticas-linha" class="linha-estatisticas"></div>
+        <div class="grade grade-estatisticas">
+          <figure class="cartao cartao-grafico">
+            <figcaption class="titulo-grafico">Projetos por ano</figcaption>
+            <label class="chk-media">
+              <input type="checkbox" id="chk-media">
+              Comparar com a média nacional
+            </label>
+            <div id="grafico-anos" class="grafico"></div>
+            <p id="fonte-media" class="fonte-media" hidden>
+              Média nacional: 5 projetos por vereador/ano — cálculo próprio a partir de
+              amostra aleatória de 31 câmaras com SAPL Interlegis (ano de 2025);
+              câmaras sem registro de produção contam como zero.
+            </p>
+            <details class="tabela-grafico">
+              <summary>Ver como tabela</summary>
+              <div id="tabela-anos"></div>
+            </details>
+          </figure>
+          <figure class="cartao cartao-grafico">
+            <figcaption class="titulo-grafico">Projetos por tipo</figcaption>
+            <div id="grafico-tipos" class="grafico"></div>
+            <details class="tabela-grafico">
+              <summary>Ver como tabela</summary>
+              <div id="tabela-tipos"></div>
+            </details>
+          </figure>
+        </div>
+      </section>
+
       <h2>Timeline da atuação</h2>
       <p class="feed-ordem">Mais recentes primeiro</p>
 
@@ -161,6 +195,7 @@
   </footer>
 
   <div id="toast" class="toast" role="status"></div>
+  <div id="tooltip-grafico" class="tooltip-grafico" hidden></div>
 
   <!-- Modal de conta (entrar / criar conta) -->
   <div id="fundo-modal" class="fundo-modal" hidden>
