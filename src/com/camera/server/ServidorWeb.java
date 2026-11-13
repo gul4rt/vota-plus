@@ -51,9 +51,22 @@ public class ServidorWeb {
 
     public static void main(String[] args) throws IOException {
         com.camera.db.Banco.abrir();
+        // higiene de boot: sessão não é histórico (ver Usuarios.limparSessoesAntigas)
+        com.camera.db.Usuarios.limparSessoesAntigas();
         HttpServer servidor = HttpServer.create(new InetSocketAddress(PORTA), 0);
         ServidorWeb app = new ServidorWeb();
-        servidor.createContext("/", app::responderArquivoEstatico);
+        // Estáticos com pool PRÓPRIO (HttpContext não tem executor por contexto
+        // neste JDK — o handler despacha async e libera a thread do servidor na
+        // hora): uma consulta fria (~60s de download do SAPL) não pode congelar
+        // o CSS/JS de quem só está lendo a home.
+        java.util.concurrent.ExecutorService poolEstaticos = Executors.newFixedThreadPool(8);
+        servidor.createContext("/", troca -> poolEstaticos.submit(() -> {
+            try {
+                app.responderArquivoEstatico(troca);
+            } catch (IOException e) {
+                System.out.println("Aviso: falha ao servir estático " + troca.getRequestURI() + ": " + e.getMessage());
+            }
+        }));
         servidor.createContext("/api/vereadores", app::responderVereadores);
         servidor.createContext("/api/vereador", app::responderVereador);
         servidor.createContext("/api/projetos", app::responderProjetos);

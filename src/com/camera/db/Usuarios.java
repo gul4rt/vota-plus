@@ -150,6 +150,23 @@ public class Usuarios {
         return hex(token);
     }
 
+    /**
+     * Sessão não é histórico: apaga no boot as mais velhas que 30 dias. É a
+     * única tabela do app que só cresce — sem isso ela vive para sempre.
+     * Falha de higiene não pode impedir o servidor de subir: loga e segue.
+     */
+    public static synchronized void limparSessoesAntigas() {
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "DELETE FROM sessao WHERE criado_em < datetime('now', '-30 days')")) {
+            int removidas = ps.executeUpdate();
+            if (removidas > 0) {
+                System.out.println("Sessões antigas (> 30 dias) removidas: " + removidas);
+            }
+        } catch (SQLException e) {
+            System.out.println("Aviso: falha ao limpar sessões antigas: " + e.getMessage());
+        }
+    }
+
     /** Sessão (id, nome, casa) dona do token, ou null se não existe. */
     public static synchronized Sessao sessaoPorToken(String token) {
         try (PreparedStatement ps = Banco.conexao().prepareStatement(

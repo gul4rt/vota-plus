@@ -125,6 +125,12 @@ public class Banco {
                 st.execute(ddl);
             }
         }
+        // Índice da timeline: o feed casa projeto_local.autor_id com os
+        // seguidos — sem isso, cada página varre o espelho inteiro (SCAN),
+        // e o espelho é a tabela que cresce sem limite no projeto.
+        try (Statement st = conexao.createStatement()) {
+            st.execute("CREATE INDEX IF NOT EXISTS idx_projeto_autor ON projeto_local(autor_id)");
+        }
         // Migration leve para bancos criados antes do Goal 5 (CREATE TABLE IF
         // NOT EXISTS não acrescenta coluna em tabela existente). Falhar com
         // "duplicate column" é o caso normal de banco novo/atualizado.
