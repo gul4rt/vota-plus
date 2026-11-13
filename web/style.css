@@ -367,7 +367,8 @@ a { color: var(--acento); }
   letter-spacing: 0.04em;
   color: var(--texto-suave);
 }
-.campo-seletor select {
+.campo-seletor select,
+.campo-seletor input {
   padding: 8px 10px;
   border: 1px solid var(--borda);
   border-radius: 8px;
@@ -377,6 +378,7 @@ a { color: var(--acento); }
   color: var(--texto);
   cursor: pointer;
 }
+.campo-seletor input { cursor: text; }
 
 /* infos do vereador (contato etc.) */
 .vereador-info {
@@ -610,6 +612,20 @@ a { color: var(--acento); }
 }
 .feed-ordem { font-size: 0.82rem; color: var(--texto-suave); }
 
+/* filtro por tema do feed (mesma linguagem do form-busca, mais discreto) */
+.form-tema { display: flex; gap: 8px; margin: 0 0 14px; }
+.form-tema input {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.92rem;
+  background: var(--superficie);
+  color: var(--texto);
+}
+.form-tema input:focus { outline: 2px solid var(--acento); outline-offset: -1px; }
+
 .timeline-mais { display: flex; justify-content: center; margin-top: 20px; }
 
 /* menu "Perguntar à IA" */
@@ -818,6 +834,12 @@ a { color: var(--acento); }
   .form-busca { flex-direction: column; }
   .vereador-cabecalho { flex-direction: column; align-items: flex-start; }
   .vereador-acoes { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+  /* Período/Tipo/Pesquisar EMPILHAM full-width no celular: lado a lado os
+     três ficavam apertados demais para tocar */
+  .vereador-acoes { flex-wrap: wrap; }
+  .filtros { flex-direction: column; flex: 1 100%; }
+  .campo-seletor select,
+  .campo-seletor input { width: 100%; min-width: 0; }
   .nav-links a { padding: 6px 8px; font-size: 0.88rem; }
   /* conta alcançável no celular: o botão fica SÓ o ícone (o card do menu
      continua o mesmo do desktop) e o "Sair" de texto sai da navbar —
@@ -867,8 +889,10 @@ a { color: var(--acento); }
   gap: 12px;
   margin: 0 0 16px;
 }
-/* respiro entre o fim do panorama (gráficos/tabelas) e o título da timeline */
-.painel-estatisticas { margin-bottom: 30px; }
+/* respiro entre o fim do panorama (gráficos/tabelas) e o título da timeline;
+   e entre o cabeçalho (filtros, inclusive a pesquisa por projeto) e o
+   panorama — o h2 tem margin-top: 0 e encostava na barra */
+.painel-estatisticas { margin-top: 28px; margin-bottom: 30px; }
 .cartao-estatistica {
   display: flex;
   flex-direction: column;

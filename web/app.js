@@ -386,6 +386,12 @@ if (estadoBusca && estadoDetalhe && campoNome) {
 
   document.getElementById('filtro-ano').addEventListener('change', () => renderProjetos());
   document.getElementById('filtro-tipo').addEventListener('change', () => renderProjetos());
+  // pesquisa por tema no detalhe: filtra a ementa NO CLIENTE (os projetos já
+  // vieram do SAPL) — instantâneo, e o Panorama reage junto (mesmo recorte)
+  const campoTemaDetalhe = document.getElementById('filtro-tema-detalhe');
+  if (campoTemaDetalhe) {
+    campoTemaDetalhe.addEventListener('input', () => renderProjetos());
+  }
 
   // consulta.html?id=N abre direto no detalhe (usado pela seção Seguindo)
   const idDaUrl = new URLSearchParams(location.search).get('id');
@@ -571,6 +577,9 @@ function preencherDetalhe(v) {
 function prepararFiltros() {
   const selectAno = document.getElementById('filtro-ano');
   const selectTipo = document.getElementById('filtro-tipo');
+  // cada vereador aberto começa sem recorte — inclusive a pesquisa por tema
+  const campoTemaDetalhe = document.getElementById('filtro-tema-detalhe');
+  if (campoTemaDetalhe) campoTemaDetalhe.value = '';
   const anos = [...new Set(projetosAtual.map((p) => p.ano))].sort((a, b) => b - a);
   const tipos = [...new Set(projetosAtual.map((p) => p.tipo))].sort();
 
@@ -598,8 +607,11 @@ function renderProjetos() {
 
   const ano = document.getElementById('filtro-ano').value;
   const tipo = document.getElementById('filtro-tipo').value;
+  const campoTemaDetalhe = document.getElementById('filtro-tema-detalhe');
+  const tema = campoTemaDetalhe ? campoTemaDetalhe.value.trim().toLowerCase() : '';
   const filtrados = projetosAtual.filter((p) =>
-    (!ano || String(p.ano) === ano) && (!tipo || p.tipo === tipo));
+    (!ano || String(p.ano) === ano) && (!tipo || p.tipo === tipo) &&
+    (!tema || (p.ementa || '').toLowerCase().includes(tema)));
 
   // o panorama reflete o mesmo recorte dos filtros que a timeline abaixo
   renderEstatisticas(filtrados);
@@ -1073,10 +1085,21 @@ const feedEl = document.getElementById('feed');
 const botaoMais = document.getElementById('botao-mais');
 let paginaTimeline = 0;
 let filtroAutor = null; // {id, nome} quando o feed está filtrado num vereador
+let filtroTema = null; // texto da ementa quando o feed está filtrado por tema
 
 if (feedEl && botaoMais) {
   botaoMais.addEventListener('click', () => carregarTimeline(true));
   // o carregamento inicial acontece via atualizarNav (checagem de sessão acima)
+
+  // filtro por tema: busca textual na ementa (sai do espelho, é instantâneo);
+  // submeter vazio limpa o recorte
+  document.getElementById('form-tema').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const texto = document.getElementById('filtro-tema').value.trim();
+    filtroTema = texto.length > 0 ? texto : null;
+    paginaTimeline = 0;
+    carregarTimeline(false);
+  });
 
   // "voltar ao topo" aparece depois de rolar
   const voltarTopo = document.getElementById('voltar-topo');
@@ -1107,6 +1130,9 @@ async function recarregarTimeline() {
   if (!feedEl) return; // página sem timeline
   paginaTimeline = 0;
   filtroAutor = null;
+  filtroTema = null;
+  const campoTema = document.getElementById('filtro-tema');
+  if (campoTema) campoTema.value = '';
   feedEl.innerHTML = '';
   botaoMais.hidden = true;
   document.getElementById('erro-timeline').innerHTML = '';
@@ -1135,6 +1161,7 @@ async function carregarTimeline(mais) {
   try {
     let url = '/api/timeline?pagina=' + pagina;
     if (filtroAutor) url += '&autor=' + filtroAutor.id;
+    if (filtroTema) url += '&tema=' + encodeURIComponent(filtroTema);
     const resposta = await fetch(url);
     const dados = await resposta.json();
     if (!resposta.ok) throw new Error(dados.erro || 'Erro ao carregar a timeline');
@@ -1148,16 +1175,24 @@ async function carregarTimeline(mais) {
 
     if (feedEl.children.length === 0) {
       statusTimeline.textContent = '';
-      feedEl.innerHTML = usuarioLogadoNome
-        ? '<div class="caixa-vazio">Nada por aqui ainda. ' +
-          '<a href="consulta.html">Encontre vereadores</a> para seguir e montar sua timeline.</div>'
-        : '<div class="caixa-vazio">Entre na sua conta para ver a timeline.</div>';
+      feedEl.innerHTML = !usuarioLogadoNome
+        ? '<div class="caixa-vazio">Entre na sua conta para ver a timeline.</div>'
+        : (filtroAutor || filtroTema)
+          ? '<div class="caixa-vazio">Nenhum projeto com esse recorte.</div>'
+          : '<div class="caixa-vazio">Nada por aqui ainda. ' +
+            '<a href="consulta.html">Encontre vereadores</a> para seguir e montar sua timeline.</div>';
     } else {
       // contador ("Exibindo 20 projeto(s)") era ruído de engenheiro; o único
       // contexto que ajuda é saber de quem é o feed quando está filtrado
-      statusTimeline.textContent = filtroAutor
-        ? 'Projetos de ' + filtroAutor.nome + '.'
-        : '';
+      let contexto = '';
+      if (filtroAutor && filtroTema) {
+        contexto = 'Projetos de ' + filtroAutor.nome + ' com "' + filtroTema + '".';
+      } else if (filtroAutor) {
+        contexto = 'Projetos de ' + filtroAutor.nome + '.';
+      } else if (filtroTema) {
+        contexto = 'Projetos com "' + filtroTema + '" na ementa.';
+      }
+      statusTimeline.textContent = contexto;
     }
     botaoMais.hidden = !dados.temMais;
   } catch (erro) {

@@ -665,8 +665,12 @@ public class ServidorWeb {
                 return;
             }
         }
+        // Filtro opcional por tema (?tema=<texto da ementa>) — sai do espelho,
+        // sem tocar no SAPL. Combina com ?autor= (ambos aplicam).
+        String temaParam = parametros(troca).getOrDefault("tema", "").trim();
+        String temaFiltro = temaParam.isEmpty() ? null : temaParam;
         List<com.camera.db.Timeline.Item> itens = com.camera.db.Timeline
-                .projetosDosSeguidos(usuarioId, pagina, autorFiltro);
+                .projetosDosSeguidos(usuarioId, pagina, autorFiltro, temaFiltro);
 
         // O último item, quando presente, indica que existe página seguinte
         boolean temMais = itens.size() > com.camera.db.Timeline.TAMANHO_PAGINA;
