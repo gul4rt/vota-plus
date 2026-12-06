@@ -1,0 +1,33 @@
+/* Camada de API: todo fetch passa por aqui. Erros de negócio chegam como
+   Error com .status, mensagem vinda do {"erro": "..."} do servidor. */
+
+async function pedirJson(url, opcoes = {}) {
+  const resposta = await fetch(url, opcoes);
+  const dados = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) {
+    const erro = new Error(dados.erro || 'Falha na operação');
+    erro.status = resposta.status;
+    throw erro;
+  }
+  return dados;
+}
+
+function postar(url, corpo) {
+  return pedirJson(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+  });
+}
+
+export const api = {
+  /** Sessão atual; null = anônimo (401 é resposta esperada, não erro). */
+  eu: () => pedirJson('/api/eu').catch(() => null),
+  casas: () => pedirJson('/api/casas?q='),
+  login: (nome, senha) => postar('/api/login', { nome, senha }),
+  registrar: (nome, senha, casaId) => postar('/api/registrar', { nome, senha, casaId }),
+  logout: () => fetch('/api/logout', { method: 'POST' }),
+  recuperar: (nome, codigo, novaSenha) => postar('/api/recuperar', { nome, codigo, novaSenha }),
+  trocarCidade: (casaId) => postar('/api/eu/cidade', { casaId }),
+  trocarSenha: (senhaAtual, novaSenha) => postar('/api/eu/senha', { senhaAtual, novaSenha }),
+};
