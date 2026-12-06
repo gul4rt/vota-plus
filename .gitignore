@@ -1,5 +1,4 @@
 bin/
-CLAUDE.md
 .claude/
 votaplus.db*
 front/node_modules/
