@@ -43,4 +43,13 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id }),
   }),
+  /** Feed do espelho; autor = id de parlamentar, tema = LIKE na ementa. */
+  timeline: (pagina, autorId, tema) => {
+    let url = '/api/timeline?pagina=' + pagina;
+    if (autorId) url += '&autor=' + autorId;
+    if (tema) url += '&tema=' + encodeURIComponent(tema);
+    return pedirJson(url);
+  },
+  /** Panorama da casa inteira (pode custar ~1 min na casa fria — SWR). */
+  cidade: () => pedirJson('/api/cidade'),
 };
