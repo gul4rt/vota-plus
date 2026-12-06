@@ -30,4 +30,17 @@ export const api = {
   recuperar: (nome, codigo, novaSenha) => postar('/api/recuperar', { nome, codigo, novaSenha }),
   trocarCidade: (casaId) => postar('/api/eu/cidade', { casaId }),
   trocarSenha: (senhaAtual, novaSenha) => postar('/api/eu/senha', { senhaAtual, novaSenha }),
+  vereadores: (nome) => pedirJson('/api/vereadores?nome=' + encodeURIComponent(nome)),
+  vereador: (id) => pedirJson('/api/vereador?id=' + id),
+  projetos: (id) => pedirJson('/api/projetos?id=' + id),
+  /** Resolve o link compartilhável; recusa projeto de outra casa. */
+  projetoCompartilhado: (idSapl, casa) =>
+    pedirJson('/api/projeto?idSapl=' + idSapl + (casa ? '&casa=' + casa : '')),
+  seguidos: () => pedirJson('/api/seguidos'),
+  seguir: (id) => postar('/api/seguidos', { id }),
+  deixarDeSeguir: (id) => pedirJson('/api/seguidos', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  }),
 };
