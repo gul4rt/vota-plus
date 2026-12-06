@@ -41,7 +41,17 @@ import java.util.concurrent.Executors;
 public class ServidorWeb {
 
     private static final int PORTA = 8080;
-    private static final Path PASTA_WEB = Paths.get("web");
+    private static final Path PASTA_WEB = pastaFrontend();
+
+    /**
+     * Migração para React (branch react): o build do Vite (front/dist) tem
+     * precedência; sem build, cai no web/ legado — as duas frentes convivem
+     * durante a migração gradual, e a master segue intocada com web/.
+     */
+    private static Path pastaFrontend() {
+        Path dist = Paths.get("front", "dist");
+        return Files.isDirectory(dist) ? dist : Paths.get("web");
+    }
     private static final String COOKIE_SESSAO = "sessao";
 
     private final Gson gson = new Gson();
