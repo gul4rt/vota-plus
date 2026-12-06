@@ -122,8 +122,10 @@ export function GraficoAnos({ porAno, comMedia }) {
 }
 
 /** Barras horizontais rotuladas — usada pelo Panorama do detalhe (por tipo)
-    e pelo painel da cidade (por tipo e por vereador). Dados: Map. */
-export function BarrasHorizontais({ dados, rotuloTabela, rotuloContexto, contextoTooltip }) {
+    e pelo painel da cidade (por tipo e por vereador). Dados: Map.
+    SÓ as linhas de barra: a tabela fica por conta da página, dentro do
+    <details class="tabela-grafico"> (tabela solta aqui dentro quebra o grid). */
+export function BarrasHorizontais({ dados, rotuloContexto, contextoTooltip }) {
   const { mostrar, esconder } = useTooltipGrafico();
   const [ativo, definirAtivo] = useState(null);
 
@@ -175,8 +177,6 @@ export function BarrasHorizontais({ dados, rotuloTabela, rotuloContexto, context
           </div>
         );
       })}
-      <TabelaDados cabecalhos={[rotuloTabela, 'Projetos']}
-        linhas={pares.map(([chave, valor]) => [chave, String(valor)])} />
     </>
   );
 }

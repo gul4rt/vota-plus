@@ -104,7 +104,7 @@ export default function PaginaInsights() {
                   <figure className="cartao cartao-grafico">
                     <figcaption className="titulo-grafico">Produção por vereador</figcaption>
                     <div className="grafico">
-                      <BarrasHorizontais dados={ranking} rotuloTabela="Vereador"
+                      <BarrasHorizontais dados={ranking}
                         rotuloContexto="de " contextoTooltip="projetos" />
                     </div>
                     <details className="tabela-grafico">
@@ -118,7 +118,7 @@ export default function PaginaInsights() {
                   <figure className="cartao cartao-grafico">
                     <figcaption className="titulo-grafico">Projetos por tipo</figcaption>
                     <div className="grafico">
-                      <BarrasHorizontais dados={porTipo} rotuloTabela="Tipo"
+                      <BarrasHorizontais dados={porTipo}
                         rotuloContexto="do tipo " contextoTooltip="projetos" />
                     </div>
                     <details className="tabela-grafico">

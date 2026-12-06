@@ -359,7 +359,7 @@ export default function PaginaConsulta() {
                 <figure className="cartao cartao-grafico">
                   <figcaption className="titulo-grafico">Projetos por tipo</figcaption>
                   <div className="grafico">
-                    <BarrasHorizontais dados={porTipo} rotuloTabela="Tipo"
+                    <BarrasHorizontais dados={porTipo}
                       rotuloContexto="do tipo " contextoTooltip="projetos" />
                   </div>
                   <details className="tabela-grafico">
