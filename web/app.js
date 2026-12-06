@@ -99,10 +99,13 @@ const formRegistrar = document.getElementById('form-registrar');
 const menuContaLista = document.getElementById('menu-conta-lista');
 const formTrocarCidade = document.getElementById('form-trocar-cidade');
 const formTrocarSenha = document.getElementById('form-trocar-senha');
+const formRecuperar = document.getElementById('form-recuperar');
+const painelCodigo = document.getElementById('painel-codigo');
 
 if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
     && formEntrar && formRegistrar && menuContaLista
-    && formTrocarCidade && formTrocarSenha) {
+    && formTrocarCidade && formTrocarSenha
+    && formRecuperar && painelCodigo) {
   botaoEntrar.addEventListener('click', () => abrirModal(false));
   botaoFecharModal.addEventListener('click', fecharModal);
   fundoModal.addEventListener('click', (e) => {
@@ -178,6 +181,64 @@ if (botaoEntrar && botaoSair && fundoModal && botaoFecharModal
   document.getElementById('item-trocar-senha').addEventListener('click', () => {
     menuContaLista.hidden = true;
     abrirModal('senha');
+  });
+
+  // fluxo "Esqueci minha senha": nome + código de recuperação + senha nova
+  document.getElementById('link-esqueci').addEventListener('click', () => {
+    formEntrar.hidden = true;
+    formRegistrar.hidden = true;
+    formRecuperar.hidden = false;
+    modalStatus.textContent = '';
+    document.getElementById('recuperar-nome').focus();
+  });
+  document.getElementById('voltar-entrar').addEventListener('click', () => {
+    formRecuperar.hidden = true;
+    formEntrar.hidden = !!usuarioLogadoNome;
+    formRegistrar.hidden = !!usuarioLogadoNome;
+    modalStatus.textContent = '';
+  });
+  formRecuperar.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    definirModalStatus('Enviando...', false);
+    try {
+      const resposta = await fetch('/api/recuperar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nome: document.getElementById('recuperar-nome').value.trim(),
+          codigo: document.getElementById('recuperar-codigo').value.trim(),
+          novaSenha: document.getElementById('recuperar-senha').value,
+        }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Falha na redefinição');
+      document.getElementById('recuperar-codigo').value = '';
+      document.getElementById('recuperar-senha').value = '';
+      if (dados.codigoRecuperacao) {
+        // o reset consome o código antigo e nasce um novo — mostrado UMA vez
+        mostrarCodigo(dados.codigoRecuperacao);
+        mostrarToast('Senha redefinida! Guarde o novo código.');
+      } else {
+        formRecuperar.hidden = true;
+        formEntrar.hidden = false;
+        definirModalStatus('Senha redefinida! Entre com a nova senha.', false);
+      }
+    } catch (erro) {
+      definirModalStatus('Erro: ' + erro.message, true);
+    }
+  });
+  document.getElementById('botao-copiar-codigo').addEventListener('click', async () => {
+    const codigo = document.getElementById('codigo-exibido').textContent;
+    try {
+      await navigator.clipboard.writeText(codigo);
+      mostrarToast('Código copiado.');
+    } catch {
+      mostrarToast(codigo);
+    }
+  });
+  document.getElementById('botao-codigo-fechar').addEventListener('click', () => {
+    fecharModal();
+    mostrarToast('Guarde o código — ele não será mostrado de novo.');
   });
 
   formTrocarCidade.addEventListener('submit', async (e) => {
@@ -274,8 +335,15 @@ async function submeterConta(url, corpo) {
       definirModalStatus('Erro: ' + (dados.erro || 'Falha na operação'), true);
       return;
     }
-    fecharModal();
-    atualizarNav(dados.nome, dados.casa);
+    if (dados.codigoRecuperacao) {
+      // cadastro: sessão ativa, mas o modal fica aberto mostrando o código —
+      // é a única vez (fechar = "guardei")
+      atualizarNav(dados.nome, dados.casa);
+      mostrarCodigo(dados.codigoRecuperacao);
+    } else {
+      fecharModal();
+      atualizarNav(dados.nome, dados.casa);
+    }
     mostrarToast(url.endsWith('registrar') ? 'Conta criada!' : 'Bem-vindo(a), ' + dados.nome + '!');
   } catch (erro) {
     definirModalStatus('Erro: ' + erro.message, true);
@@ -289,12 +357,27 @@ function abrirModal(modo) {
   formRegistrar.hidden = logado;
   formTrocarCidade.hidden = !(logado && modo === 'cidade');
   formTrocarSenha.hidden = !(logado && modo === 'senha');
+  formRecuperar.hidden = true;
+  painelCodigo.hidden = true;
   fundoModal.hidden = false;
   modalStatus.textContent = '';
   const alvo = modo === 'cidade' ? document.getElementById('trocar-casa')
     : modo === 'senha' ? document.getElementById('senha-atual')
       : document.getElementById('entrar-nome');
   if (alvo) alvo.focus();
+}
+
+/** Mostra o código de recuperação no lugar dos formulários (cadastro e
+    "gerar código" do menu). O código só se vê nesta tela. */
+function mostrarCodigo(codigo) {
+  formEntrar.hidden = true;
+  formRegistrar.hidden = true;
+  formTrocarCidade.hidden = true;
+  formTrocarSenha.hidden = true;
+  formRecuperar.hidden = true;
+  painelCodigo.hidden = false;
+  modalStatus.textContent = '';
+  document.getElementById('codigo-exibido').textContent = codigo;
 }
 
 function fecharModal() {

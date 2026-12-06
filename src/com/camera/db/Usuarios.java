@@ -133,6 +133,120 @@ public class Usuarios {
         }
     }
 
+    // === Recuperação de senha (sem e-mail) ===
+
+    /**
+     * Sem e-mail coletado, a única volta de quem esquece a senha é o CÓDIGO DE
+     * RECUPERAÇÃO: ÚNICO, gerado só no cadastro (mostrado uma vez; decisão do
+     * usuário — não há regeneração). 20 caracteres de alfabeto sem I/O/0/1
+     * (100 bits de entropia — força bruta online é impraticável mesmo sem
+     * rate-limit fino; o PBKDF2 abaixo custa ~100ms por tentativa, que é o
+     * throttle embutido). No banco só o HASH (formato "salt:hash"), como a
+     * senha — o código em claro nunca existe persistido. Uso único: o reset
+     * consome o código (conta fica sem recuperação até decisão em contrário).
+     */
+    private static final String ALFABETO_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int TAM_CODIGO = 20; // 5 grupos de 5
+
+    /** Código novo no formato XXXXX-XXXXX-XXXXX-XXXXX (exibição com traços). */
+    public static synchronized String gerarCodigoRecuperacao(int usuarioId) {
+        StringBuilder sb = new StringBuilder(TAM_CODIGO + 3);
+        for (int i = 0; i < TAM_CODIGO; i++) {
+            if (i > 0 && i % 5 == 0) {
+                sb.append('-');
+            }
+            sb.append(ALFABETO_CODIGO.charAt(ALEATORIO.nextInt(ALFABETO_CODIGO.length())));
+        }
+        String codigo = sb.toString();
+        byte[] salt = novoSalt();
+        try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                "UPDATE usuario SET codigo_recuperacao_hash = ? WHERE id = ?")) {
+            // guardamos o CANÔNICO (sem traços) — o usuário pode digitar com ou sem
+            byte[] hash = gerarHash(canonicoDeCodigo(codigo), salt);
+            ps.setString(1, hex(salt) + ":" + hex(hash));
+            ps.setInt(2, usuarioId);
+            ps.executeUpdate();
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao gerar código de recuperação: " + e.getMessage(), e);
+        }
+        return codigo;
+    }
+
+    /**
+     * Redefine a senha com nome + código de recuperação + senha nova. null =
+     * nome/código não conferem (mensagem genérica na rota — nunca revelar se o
+     * nome existe). O código usado morre e um NOVO nasce no mesmo UPDATE —
+     * devolvido ao chamador para ser mostrado UMA vez: quem acabou de
+     * redefinir sai com recuperação ativa, e a conta nunca fica órfã. TODAS
+     * as sessões da conta caem: se a senha vazou, o invasor é expulso junto.
+     */
+    public static synchronized String resetarSenhaComCodigo(String nome, String codigo,
+                                                            String novaSenha) {
+        try {
+            String canonico = canonicoDeCodigo(codigo);
+            String[] registro;
+            try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                    "SELECT codigo_recuperacao_hash, id FROM usuario WHERE nome = ?")) {
+                ps.setString(1, nome);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        registro = null;
+                    } else {
+                        registro = new String[] { rs.getString(1), rs.getString(2) };
+                    }
+                }
+            }
+            if (registro == null || registro[0] == null) {
+                // conta sem código (ou nome inexistente): PBKDF2 igualmente, para o
+                // tempo de resposta não revelar qual dos dois faltou
+                gerarHash(canonico, novoSalt());
+                return null;
+            }
+            String[] partes = registro[0].split(":", 2);
+            byte[] hashTentativa = gerarHash(canonico, hexParaBytes(partes[0]));
+            byte[] hashSalvo = hexParaBytes(partes[1]);
+            // MessageDigest.isEqual: comparação em tempo constante
+            if (!MessageDigest.isEqual(hashTentativa, hashSalvo)) {
+                return null;
+            }
+            int usuarioId = Integer.parseInt(registro[1]);
+            byte[] salt = novoSalt();
+            byte[] hash = gerarHash(novaSenha, salt);
+            // código novo já no mesmo UPDATE (atômico: ou troca senha+código ou nada)
+            StringBuilder sb = new StringBuilder(TAM_CODIGO + 3);
+            for (int i = 0; i < TAM_CODIGO; i++) {
+                if (i > 0 && i % 5 == 0) sb.append('-');
+                sb.append(ALFABETO_CODIGO.charAt(ALEATORIO.nextInt(ALFABETO_CODIGO.length())));
+            }
+            String novoCodigo = sb.toString();
+            byte[] saltCodigo = novoSalt();
+            byte[] hashCodigo = gerarHash(canonicoDeCodigo(novoCodigo), saltCodigo);
+            try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                    "UPDATE usuario SET senha_hash = ?, salt = ?, "
+                            + "codigo_recuperacao_hash = ? WHERE id = ?")) {
+                ps.setString(1, hex(hash));
+                ps.setString(2, hex(salt));
+                ps.setString(3, hex(saltCodigo) + ":" + hex(hashCodigo));
+                ps.setInt(4, usuarioId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = Banco.conexao().prepareStatement(
+                    "DELETE FROM sessao WHERE usuario_id = ?")) {
+                ps.setInt(1, usuarioId);
+                ps.executeUpdate();
+            }
+            return novoCodigo;
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao redefinir senha: " + e.getMessage(), e);
+        }
+    }
+
+    /** Forma canônica do código: sem traços/espaços, maiúsculas. */
+    private static String canonicoDeCodigo(String codigo) {
+        return codigo == null ? "" : codigo.trim().replace("-", "").replace(" ", "")
+                .toUpperCase();
+    }
+
     // === Sessões ===
 
     /** Cria uma sessão nova e devolve o token (vai pro cookie HttpOnly). */

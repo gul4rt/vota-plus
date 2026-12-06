@@ -139,6 +139,13 @@ public class Banco {
         } catch (SQLException jaExiste) {
             // coluna já existe: nada a fazer
         }
+        // Recuperação de senha sem e-mail: hash do código de recuperação
+        // (formato "salt:hash", PBKDF2 como a senha). Ver Usuarios.
+        try (Statement st = conexao.createStatement()) {
+            st.execute("ALTER TABLE usuario ADD COLUMN codigo_recuperacao_hash TEXT");
+        } catch (SQLException jaExiste) {
+            // coluna já existe: nada a fazer
+        }
         try (Statement st = conexao.createStatement()) {
             st.execute("ALTER TABLE casa_legislativa ADD COLUMN ativa INTEGER NOT NULL DEFAULT 0");
         } catch (SQLException jaExiste) {

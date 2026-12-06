@@ -107,8 +107,29 @@
         <h3>Entrar</h3>
         <input type="text" id="entrar-nome" placeholder="Nome de usuário" autocomplete="username">
         <input type="password" id="entrar-senha" placeholder="Senha" autocomplete="current-password">
+        <button type="button" id="link-esqueci" class="link-modal">Esqueci minha senha</button>
         <button type="submit" class="botao botao-primario">Entrar</button>
       </form>
+
+      <form id="form-recuperar" class="form-conta" hidden>
+        <h3>Redefinir senha</h3>
+        <input type="text" id="recuperar-nome" placeholder="Nome de usuário" autocomplete="username">
+        <input type="text" id="recuperar-codigo" placeholder="Código de recuperação (5 grupos de 5)" autocomplete="off">
+        <input type="password" id="recuperar-senha" placeholder="Nova senha (mínimo 6 caracteres)" autocomplete="new-password">
+        <button type="submit" class="botao botao-primario">Redefinir senha</button>
+        <button type="button" id="voltar-entrar" class="link-modal">Voltar para o login</button>
+      </form>
+
+      <!-- código de recuperação: mostrado UMA vez (cadastro) ou ao gerar no menu -->
+      <div id="painel-codigo" class="form-conta" hidden>
+        <h3>Seu código de recuperação</h3>
+        <p class="texto-suave">Sem e-mail no Vota+, este código é a única forma de
+          recuperar a senha. Guarde-o em lugar seguro — ele não será mostrado
+          de novo.</p>
+        <code id="codigo-exibido" class="codigo-recuperacao"></code>
+        <button type="button" id="botao-copiar-codigo" class="botao botao-secundario">Copiar código</button>
+        <button type="button" id="botao-codigo-fechar" class="botao botao-primario">Guardei — fechar</button>
+      </div>
 
       <form id="form-registrar" class="form-conta">
         <h3>Criar conta</h3>

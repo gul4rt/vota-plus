@@ -1192,6 +1192,35 @@ button.nav-usuario svg { width: 16px; height: 16px; }
 .form-conta h3 { margin: 0; }
 .form-conta[hidden] + .form-conta { padding-top: 14px; }
 
+/* botões-texto do modal ("Esqueci minha senha", "Voltar para o login") */
+.link-modal {
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--texto-suave);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  text-align: left;
+}
+.link-modal:hover { color: var(--texto); }
+
+/* código de recuperação: destaque de leitura (monoespaçado, espaçado) */
+.codigo-recuperacao {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  padding: 12px 10px;
+  background: var(--superficie-suave);
+  border-radius: 8px;
+  user-select: all;
+}
+
 /* compactação REAL do modal: os <p> dentro dos formulários tinham margem
    padrão de navegador (1em por lado) e o #modal-status vazio ocupava uma
    linha inteira — era isso que abria o espaçadasso entre os blocos */

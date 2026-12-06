@@ -72,6 +72,7 @@ public class ServidorWeb {
         servidor.createContext("/api/projetos", app::responderProjetos);
         servidor.createContext("/api/casas", app::responderCasas);
         servidor.createContext("/api/registrar", app::responderRegistrar);
+        servidor.createContext("/api/recuperar", app::responderRecuperar);
         servidor.createContext("/api/login", app::responderLogin);
         servidor.createContext("/api/logout", app::responderLogout);
         servidor.createContext("/api/eu", app::responderEu);
@@ -265,6 +266,9 @@ public class ServidorWeb {
             responderErro(troca, 409, "Este nome de usuário já está em uso");
             return;
         }
+        // Sem e-mail, o código de recuperação é a ÚNICA volta de quem esquece a
+        // senha: nasce com a conta e o front mostra UMA VEZ com aviso pra guardar
+        String codigoRecuperacao = com.camera.db.Usuarios.gerarCodigoRecuperacao(id);
         // A casa escolhida entra na fila de interesse: aquece em background
         // para a primeira busca do usuário não esperar o download completo
         if (casaId != null) {
@@ -280,7 +284,7 @@ public class ServidorWeb {
             aquecerCasa.setDaemon(true);
             aquecerCasa.start();
         }
-        entrarCom(troca, id, nome);
+        entrarCom(troca, id, nome, codigoRecuperacao);
     }
 
     private void responderLogin(HttpExchange troca) throws IOException {
@@ -356,6 +360,43 @@ public class ServidorWeb {
             return;
         }
         responderJson(troca, 200, "{\"atualizada\": true}");
+    }
+
+    /**
+     * POST /api/recuperar {nome, codigo, novaSenha} — rota PÚBLICA de quem
+     * esqueceu a senha (sem sessão, sem senha atual: o código é a prova).
+     * Mensagem genérica na falha — nunca revelar se o nome existe. O PBKDF2
+     * (~100ms/tentativa) é o throttle embutido contra força bruta.
+     */
+    private void responderRecuperar(HttpExchange troca) throws IOException {
+        if (!troca.getRequestMethod().equals("POST")) {
+            responderErro(troca, 405, "Método não suportado (use POST)");
+            return;
+        }
+        JsonObject corpo = lerCorpoJson(troca);
+        if (corpo == null) {
+            return;
+        }
+        String nome = corpo.has("nome") ? corpo.get("nome").getAsString().trim() : "";
+        String codigo = corpo.has("codigo") ? corpo.get("codigo").getAsString() : "";
+        String novaSenha = corpo.has("novaSenha") ? corpo.get("novaSenha").getAsString() : "";
+        if (nome.length() < 3 || codigo.isBlank() || novaSenha.length() < 6
+                || novaSenha.length() > 100) {
+            responderErro(troca, 400,
+                    "Informe o nome, o código de recuperação e a nova senha (6–100 caracteres)");
+            return;
+        }
+        String novoCodigo =
+                com.camera.db.Usuarios.resetarSenhaComCodigo(nome, codigo, novaSenha);
+        if (novoCodigo == null) {
+            responderErro(troca, 401, "Nome ou código de recuperação não conferem");
+            return;
+        }
+        JsonObject resposta = new JsonObject();
+        resposta.addProperty("redefinida", true);
+        // o próximo código vem junto: quem resetou sai com recuperação ativa
+        resposta.addProperty("codigoRecuperacao", novoCodigo);
+        responderJson(troca, 200, gson.toJson(resposta));
     }
 
     /** POST /api/eu/cidade {casaId} — troca a cidade da conta (e aquece o cache dela). */
@@ -451,6 +492,16 @@ public class ServidorWeb {
 
     /** Comum a registrar/login: cria a sessão e manda o cookie HttpOnly. */
     private void entrarCom(HttpExchange troca, int id, String nome) throws IOException {
+        entrarCom(troca, id, nome, null);
+    }
+
+    /**
+     * Mesmo fluxo com payload extra: o cadastro devolve junto o código de
+     * recuperação (mostrado uma vez no front — é a única volta de quem
+     * esquece a senha, já que não coletamos e-mail).
+     */
+    private void entrarCom(HttpExchange troca, int id, String nome,
+                           String codigoRecuperacao) throws IOException {
         String token = com.camera.db.Usuarios.criarSessao(id);
         troca.getResponseHeaders().add("Set-Cookie",
                 COOKIE_SESSAO + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
@@ -458,6 +509,9 @@ public class ServidorWeb {
         obj.addProperty("nome", nome);
         Integer casaId = casaIdDoUsuario(com.camera.db.Usuarios.sessaoPorToken(token));
         obj.add("casa", casaId == null ? null : jsonCasa(casaId));
+        if (codigoRecuperacao != null) {
+            obj.addProperty("codigoRecuperacao", codigoRecuperacao);
+        }
         responderJson(troca, 200, gson.toJson(obj));
     }
 
