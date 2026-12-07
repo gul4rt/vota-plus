@@ -9,10 +9,13 @@ multi-casa, sincronização do espelho, segurança e desempenho.
 O Vota+ é uma aplicação web servidor-simples:
 
 - **Back-end:** Java puro (sem frameworks) com `com.sun.net.httpserver` (JDK) e
-  Gson para JSON. Serve os arquivos estáticos de `web/` e expõe uma API REST
-  pequena sob `/api/*`.
-- **Front-end:** HTML, CSS e JavaScript puros (4 páginas), sem build nem
-  dependências npm.
+  Gson para JSON. Serve os estáticos do build do front (`front/dist/`) e expõe
+  uma API REST pequena sob `/api/*`.
+- **Front-end:** React 18 construído com Vite (pasta `front/`, multi-página —
+  4 entradas, sem roteador SPA e sem biblioteca de gráficos/estado; gráficos
+  são SVG puros e o estado compartilhado usa contextos próprios). O `npm run
+  build` gera `front/dist/`, que o `ServidorWeb` serve; em desenvolvimento,
+  `npm run dev` dá hot-reload com proxy de `/api` para o servidor Java.
 - **Banco:** SQLite via JDBC, com o schema vivendo exclusivamente no pacote `db`.
 - **Fonte dos dados:** APIs públicas dos SAPLs das câmaras municipais (programa
   Interlegis do Senado). O Vota+ não altera esses dados — só os lê.
@@ -20,8 +23,8 @@ O Vota+ é uma aplicação web servidor-simples:
 ```
 ┌──────────────┐   fetch    ┌─────────────────────┐    HTTP     ┌───────────────┐
 │  Navegador   │ ─────────> │  ServidorWeb (:8080)│ ──────────> │ APIs dos SAPLs│
-│  web/*.html  │ <───────── │  rotas /api/*       │ <────────── │ (Interlegis)  │
-│  app.js      │   JSON     │  estáticos + API    │    JSON     └───────────────┘
+│ front/dist   │ <───────── │  rotas /api/*       │ <────────── │ (Interlegis)  │
+│  (React)     │   JSON     │  estáticos + API    │    JSON     └───────────────┘
 └──────────────┘            │                     │
                             │   ┌─────────────────┤
                             │   │ api/Sapls       │ 1 SaplClient por casa (LRU ≤ 3)
@@ -50,7 +53,7 @@ thread só para o espelho do follow) e a daemon `sync-espelho`.
 | `com.camera.api` | `SaplClient` (HTTP+Gson, 1 instância por casa), `Sapls` (gerenciador com LRU) | **único lugar que fala HTTP** |
 | `com.camera.db` | `Banco` (schema, migrations, carga de CSVs), `Usuarios`, `Seguidos`, `Timeline`, `Casas` | **único lugar que fala SQL** |
 | `com.camera.server` | `ServidorWeb`, `SincronizadorEspelho` (daemon de sync) | estáticos + rotas; nenhuma SQL nem HTTP de SAPL direto |
-| `web/` | 4 páginas + `style.css` + `app.js` | sem framework; `app.js` é compartilhado com wiring condicional |
+| `front/` | React + Vite: 4 páginas (`src/paginas/`), componentes compartilhados (modal de conta único, navbar, gráficos SVG) e `style.css` em `public/` | build obrigatório (`npm run build` → `dist/`); sem roteador nem lib de gráficos |
 
 A isolação é proposital (mesmo espírito do restante do projeto): dá para trocar o
 SGBD mexendo só em `db/`, ou a fonte de dados mexendo só em `api/`.
@@ -285,9 +288,10 @@ se o churn incomodar, o remédio é subir o teto, pagando memória.
 - **Tema claro/escuro** com CSS custom properties; preferência em `localStorage`,
   respeitando `prefers-color-scheme` na primeira visita; aplicado por script inline
   no `<head>` antes do render para não haver flash.
-- `app.js` serve as 4 páginas: cada seção é guardada pela existência dos seus
-  elementos (`if (el)`), porque um `addEventListener` em elemento ausente derruba o
-  script inteiro (bug real que motivou um auditor automático de listeners).
+- Front em React (dez/2026): o antigo `app.js` com wiring condicional (`if (el)`
+  contra elementos ausentes — bug real da era vanilla) foi substituído por
+  componentes; o modal de conta, que era duplicado nas 4 páginas, virou o
+  componente único `front/src/componentes/ModalConta.jsx`.
 - Extras: skeleton de carregamento, erros com "Tentar novamente", toasts, datas
   relativas com data completa no tooltip, "voltar ao topo", "Copiar link"
   (link interno do Vota+ — §7) e botão "Perguntar à IA" (ChatGPT, Claude,
@@ -331,5 +335,5 @@ O `docker-compose.yml` monta o SQLite em volume nomeado e aponta
 
 - Bateria de QA via curl (61 verificações, 02/11/2026): todas as rotas, validações
   de entrada, códigos 400/401/404/405/409, headers de cookie e cache, concorrência.
-- Verificação padrão a cada mudança: `javac` limpo + `node --check web/app.js` +
+- Verificação padrão a cada mudança: `javac` limpo + `npm run build` do front +
   testes de rota com curl.

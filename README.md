@@ -6,8 +6,10 @@ PRL e PEMLO) apresentados por vereadores de câmaras municipais que usam o SAPL
 projetos e segue vereadores para montar sua timeline.
 
 - **Back-end:** Java puro (sem frameworks) com `com.sun.net.httpserver` e Gson.
-  Serve as páginas e uma pequena API que busca/filtra os dados no SAPL.
-- **Front-end:** HTML, CSS e JavaScript puros (pasta `web/`).
+  Serve os estáticos do front e uma pequena API que busca/filtra os dados no SAPL.
+- **Front-end:** React 18 + Vite (pasta `front/`, multi-página — sem roteador
+  e sem biblioteca de gráficos; SVG puro). O build gera `front/dist/`, que o
+  servidor serve.
 - **Documentação:** [`docs/modelagem-banco.md`](docs/modelagem-banco.md) (MER, formas
   normais, modelo físico e DDL) e [`docs/arquitetura.md`](docs/arquitetura.md)
   (como a aplicação funciona por dentro).
@@ -34,15 +36,20 @@ docker run --rm -p 8080:8080 votaplus
 
 ## Como rodar sem Docker
 
-Requisitos: JDK 17 ou superior (os jars do Gson e do SQLite já vêm em `lib/`).
+Requisitos: JDK 17 ou superior (os jars do Gson e do SQLite já vêm em `lib/`)
+e Node.js 18+ (para construir o front).
 
 ```bash
+cd front && npm install && npm run build && cd ..
 javac -encoding UTF-8 -cp "lib/*" -d bin $(find src -name "*.java")
 java -cp "bin:lib/*" com.camera.server.ServidorWeb
 ```
 
 Acessar **http://localhost:8080** (rodar a partir da raiz do projeto — é lá que o
-servidor encontra as páginas `web/` e cria o banco SQLite `votaplus.db`).
+servidor encontra `front/dist/` e cria o banco SQLite `votaplus.db`).
+
+Para desenvolver o front com hot-reload: `cd front && npm run dev` (recarrega
+sozinho e faz proxy de `/api` para o servidor Java na 8080).
 
 ## Como usar
 
